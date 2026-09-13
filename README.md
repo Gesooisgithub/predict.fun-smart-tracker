@@ -224,12 +224,19 @@ Latency is `poll interval` + indexing lag + Discord delivery (<1s):
 |---|---|
 | Default 45s | 0–45s, average ~22s |
 | 20 wallets at 15s | 0–15s, average ~7s |
-| Radar only, at 5s | ~5s |
+| Radar only, at 10s | ~10s |
 
 The ceiling is Predict's **240 requests/minute**. The bot budgets 75% of it
-and computes `wallets × 60 / interval` — `/status` shows the usage, `/add`
-warns when you cross it, and `/interval` refuses a value that would overrun it
-instead of collecting 429s.
+and needs `unique wallets (+1 for the radar) × 60 / interval` per minute.
+
+`poll_interval` is therefore a **target, not a promise**: the rate limit is a
+floor under it, recomputed after every tick. Add wallets past what your
+interval supports and the loop slows itself to the fastest pace that still
+fits, rather than collecting 429s; remove them and it speeds back up on its
+own. `/status` says which pace it settled on and why.
+
+**`/interval seconds:0` is automatic** — as fast as the limit allows, re-tuned
+as wallets come and go. With one wallet that's every 10s; with 180, every 60s.
 
 ---
 

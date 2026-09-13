@@ -15,7 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from predict_tracker.config import Secrets, Settings
 from predict_tracker.predictfun import Position, Trade
 from predict_tracker.tracker import (
+    IDLE_POLL_INTERVAL,
     MAX_WALLETS_PER_USER,
+    MIN_POLL_INTERVAL,
     Tracker,
     access_for,
     approve_user,
@@ -274,3 +276,39 @@ def test_min_interval_grows_with_the_number_of_wallets(tmp_path):
                     {f"0x{i:040x}": "" for i in range(180)})
     assert tracker.min_interval() == 60              # 180 * 60 / 180
     assert tracker.rate_budget(10)[1] > tracker.rate_budget(60)[1]
+
+
+def test_a_fixed_interval_is_a_target_the_rate_limit_can_slow_down(tmp_path):
+    # Asking for 15s with more wallets than that allows must not overrun the
+    # quota: polling past it would collect 429s instead of alerts.
+    tracker = build(tmp_path, StubClient(),
+                    {f"0x{i:040x}": "" for i in range(180)}, poll_interval=15)
+    assert tracker.min_interval() == 60
+    assert tracker.effective_interval() == 60
+
+
+def test_a_comfortable_interval_is_honoured_as_asked(tmp_path):
+    tracker = build(tmp_path, StubClient(), {WALLET: ""}, poll_interval=45)
+    assert tracker.effective_interval() == 45
+
+
+def test_automatic_means_as_fast_as_the_limit_allows(tmp_path):
+    tracker = build(tmp_path, StubClient(), {WALLET: ""}, poll_interval=0)
+    assert tracker.effective_interval() == MIN_POLL_INTERVAL   # one wallet: floor
+
+    tracker.settings.wallets = {f"0x{i:040x}": "" for i in range(360)}
+    assert tracker.effective_interval() == 120                 # 360 * 60 / 180
+
+
+def test_automatic_idles_when_there_is_nothing_to_poll(tmp_path):
+    tracker = build(tmp_path, StubClient(), {}, poll_interval=0)
+    assert tracker.feeds() == 0
+    assert tracker.effective_interval() == IDLE_POLL_INTERVAL
+
+
+def test_the_pace_follows_wallets_being_added_and_removed(tmp_path):
+    tracker = build(tmp_path, StubClient(), {}, poll_interval=0)
+    tracker.settings.wallets = {f"0x{i:040x}": "" for i in range(540)}
+    slowed = tracker.effective_interval()
+    tracker.settings.wallets = {WALLET: ""}
+    assert tracker.effective_interval() < slowed

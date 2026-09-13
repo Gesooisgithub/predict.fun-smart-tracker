@@ -140,3 +140,17 @@ def test_destinations_round_trip(tmp_path):
     assert Destinations.load(path).get(USER) == 999
     dest.clear(USER)
     assert Destinations.load(path).get(USER) == 0
+
+
+def test_the_loop_reschedules_itself_when_the_pace_changes(tmp_path, monkeypatch):
+    client, _ = make_client(tmp_path, monkeypatch, {})
+    client.tracker.settings.poll_interval = 0          # automatic
+    client.tracker.settings.wallets = {f"0x{i:040x}": "" for i in range(360)}
+    assert client.apply_interval() == 120              # 360 feeds / 180 per min
+    assert client.monitor.seconds == 120
+
+    # Drop the wallets and the loop speeds back up on its own, without anyone
+    # running /interval.
+    client.tracker.settings.wallets = {"0x" + "a" * 40: ""}
+    assert client.apply_interval() == 10
+    assert client.monitor.seconds == 10

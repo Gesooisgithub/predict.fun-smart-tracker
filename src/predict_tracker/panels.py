@@ -10,7 +10,7 @@ from __future__ import annotations
 import discord
 
 from .formatter import account_url, safe, short
-from .tracker import MAX_WALLETS_PER_USER, Access, Tracker
+from .tracker import AUTO_INTERVAL, MAX_WALLETS_PER_USER, Access, Tracker
 
 BRAND = "Predict.fun Smart Tracker"
 
@@ -36,13 +36,20 @@ def status_embed(tracker: Tracker, access: Access, user_id: int) -> discord.Embe
         f"📬 Alerts go to: **{_destination(tracker, user_id)}**",
     ])
     if access.is_admin:
-        feeds, needed, allowed = tracker.rate_budget()
+        actual = tracker.effective_interval()
+        feeds, needed, allowed = tracker.rate_budget(actual)
         remaining = tracker.client.rate_remaining
+        target = tracker.settings.poll_interval
+        if target == AUTO_INTERVAL:
+            pace = f"**{actual}s** (automatic — the fastest the limit allows)"
+        elif actual > target:
+            pace = f"**{actual}s** (asked for {target}s; slowed to fit the limit)"
+        else:
+            pace = f"**{actual}s**"
         embed.add_field(
             name="Operator",
             value="\n".join([
-                f"⏱ Poll interval: **{tracker.settings.poll_interval}s** "
-                f"(min **{tracker.min_interval()}s** at this size)",
+                f"⏱ Checking every {pace}",
                 f"🌐 Network: **{tracker.secrets.network}**",
                 f"📈 API budget: **{needed}/{allowed}** req/min across "
                 f"**{feeds}** feed(s)"

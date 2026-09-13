@@ -145,6 +145,8 @@ class Settings:
 
     wallets: dict[str, str] = field(default_factory=dict)
     min_trade_usd: float = 1000.0
+    # Target seconds between polls; 0 means "as fast as the rate limit
+    # allows". Either way it's only a target — see Tracker.effective_interval.
     poll_interval: int = 45
     cluster_window: int = 300
     cluster_min_trades: int = 3

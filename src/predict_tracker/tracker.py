@@ -47,6 +47,14 @@ log = logging.getLogger(__name__)
 # Give up on an undelivered alert after this long — by then it's stale news.
 OUTBOX_MAX_AGE = 3600
 
+# A poll_interval of 0 means "as fast as the rate limit allows", recomputed
+# every tick. Anything else is a target the rate limit can still slow down.
+AUTO_INTERVAL = 0
+MIN_POLL_INTERVAL = 10
+# With no wallets and no radar a poll makes no requests at all, so there's
+# nothing to be fast about.
+IDLE_POLL_INTERVAL = 60
+
 # Ceiling on how many wallets one *private* user may track. Every wallet costs
 # a Predict request per poll, shared by everyone: without a cap a single user
 # could push the whole bot past the API's rate limit and starve everyone else
@@ -180,7 +188,26 @@ class Tracker:
         """Fastest poll interval the rate limit allows at the current size."""
         feeds = self.feeds() + extra_feeds
         allowed = int(RATE_LIMIT_RPM * RATE_BUDGET_FRACTION)
-        return max(math.ceil(feeds * 60 / allowed), 10) if feeds else 10
+        return max(math.ceil(feeds * 60 / allowed), MIN_POLL_INTERVAL) if feeds \
+            else MIN_POLL_INTERVAL
+
+    def effective_interval(self) -> int:
+        """How often the loop should actually run, right now.
+
+        ``settings.poll_interval`` is a *target*, not a promise: the API's
+        rate limit is a floor under it, because a wallet added after the
+        interval was set can push the bot past the quota. Polling slower than
+        asked delays alerts; polling past the quota loses them to 429s, so
+        the floor wins and ``/status`` says when the two differ.
+
+        ``AUTO_INTERVAL`` asks for the floor itself — as fast as the quota
+        allows, re-derived every tick as wallets come and go.
+        """
+        if self.settings.poll_interval == AUTO_INTERVAL:
+            # Nothing to poll: idle slowly rather than spinning on an empty
+            # wallet list.
+            return IDLE_POLL_INTERVAL if self.feeds() == 0 else self.min_interval()
+        return max(self.settings.poll_interval, self.min_interval())
 
     # --- polling ---------------------------------------------------------
 

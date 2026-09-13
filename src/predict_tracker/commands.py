@@ -22,7 +22,9 @@ from .delivery import deliver
 from .detector import Alert
 from .formatter import alert_embed, short
 from .tracker import (
+    AUTO_INTERVAL,
     DENY_TEXT,
+    MIN_POLL_INTERVAL,
     Access,
     Tracker,
     access_for,
@@ -189,15 +191,14 @@ def register(tree: app_commands.CommandTree) -> None:
         shown = discord.utils.escape_markdown(label) if label else short(addr)
         lines = [f"✅ Tracking **{shown}** · `{addr}`"]
         if new_wallet:
-            # Adding a wallet is the moment the poll budget changes, so it is
-            # also the moment to say so — before alerts silently start
-            # arriving late.
-            _, needed, allowed = tracker.rate_budget()
-            if needed > allowed:
+            # Adding a wallet changes what the rate limit allows, so say it
+            # here rather than letting alerts quietly start arriving later.
+            actual, target = tracker.effective_interval(), tracker.settings.poll_interval
+            if target != AUTO_INTERVAL and actual > target:
                 lines.append(
-                    f"⚠️ The bot now needs **{needed}** req/min but only "
-                    f"**{allowed}** are budgeted. An admin should raise the "
-                    f"poll interval to **{tracker.min_interval()}s** or more."
+                    f"ℹ️ With {tracker.feeds()} feeds the bot now checks every "
+                    f"**{actual}s** instead of {target}s, to stay inside "
+                    f"Predict's rate limit."
                 )
         await _send(interaction, "\n".join(lines))
 
@@ -349,25 +350,41 @@ def register(tree: app_commands.CommandTree) -> None:
     # --- operator only -----------------------------------------------------
 
     @tree.command(name="interval", description="How often wallets are polled")
-    @app_commands.describe(seconds="Seconds between polls (bot-wide)")
+    @app_commands.describe(
+        seconds="Seconds between polls, or 0 for automatic — as fast as the "
+                "rate limit allows",
+    )
     async def interval(interaction: discord.Interaction,
-                       seconds: app_commands.Range[int, 10, 3600]) -> None:
+                       seconds: app_commands.Range[int, 0, 3600]) -> None:
         tracker = await guard_admin(interaction)
         if not tracker:
             return
-        _, needed, allowed = tracker.rate_budget(int(seconds))
-        if needed > allowed:
+        target = int(seconds)
+        if target != AUTO_INTERVAL and target < MIN_POLL_INTERVAL:
             await _send(interaction,
-                        f"⚠️ At **{seconds}s** the bot would need **{needed}** "
-                        f"req/min, over the **{allowed}** budgeted against "
-                        f"Predict's 240/min limit. Minimum right now: "
-                        f"**{tracker.min_interval()}s**.")
+                        f"⚠️ Use `0` for automatic, or at least "
+                        f"**{MIN_POLL_INTERVAL}** seconds.")
             return
-        tracker.settings.poll_interval = int(seconds)
+        tracker.settings.poll_interval = target
         tracker.save_settings()
-        interaction.client.reschedule(int(seconds))  # type: ignore[attr-defined]
-        await _send(interaction, f"✅ Polling every **{seconds}s** "
-                                 f"(**{needed}/{allowed}** req/min).")
+        actual = interaction.client.apply_interval()  # type: ignore[attr-defined]
+        feeds, needed, allowed = tracker.rate_budget(actual)
+        budget = f"**{needed}/{allowed}** req/min across **{feeds}** feed(s)"
+
+        if target == AUTO_INTERVAL:
+            text = (f"✅ Automatic: checking every **{actual}s**, the fastest the "
+                    f"rate limit allows ({budget}). It re-tunes itself as "
+                    f"wallets are added and removed.")
+        elif actual > target:
+            # Honour the limit, not the wish: polling past the quota would
+            # collect 429s instead of alerts.
+            text = (f"✅ Target saved as **{target}s** — but **{feeds}** feed(s) "
+                    f"don't fit at that speed, so it's checking every "
+                    f"**{actual}s** ({budget}). Remove a wallet and it speeds "
+                    f"back up on its own.")
+        else:
+            text = f"✅ Checking every **{actual}s** ({budget})."
+        await _send(interaction, text)
 
     @tree.command(name="pending", description="Access requests waiting for you")
     async def pending(interaction: discord.Interaction) -> None:

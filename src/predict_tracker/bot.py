@@ -76,18 +76,18 @@ class TrackerClient(discord.Client):
         except discord.HTTPException:
             log.exception("could not sync global commands")
 
-        self.monitor.change_interval(seconds=self.tracker.settings.poll_interval)
+        self.apply_interval()
         self.monitor.start()
 
     async def on_ready(self) -> None:
         tracker = self.tracker
-        feeds, needed, allowed = tracker.rate_budget()
+        actual = tracker.effective_interval()
+        feeds, needed, allowed = tracker.rate_budget(actual)
         log.info(
             "connected as %s · %s · %d admin wallet(s) · %d private user(s) · "
             "every %ds · %d/%d req/min across %d feed(s)",
             self.user, self.secrets.network, len(tracker.settings.wallets),
-            len(tracker.users.approved()), tracker.settings.poll_interval,
-            needed, allowed, feeds,
+            len(tracker.users.approved()), actual, needed, allowed, feeds,
         )
 
     async def close(self) -> None:
@@ -95,9 +95,21 @@ class TrackerClient(discord.Client):
         await self.tracker.aclose()
         await super().close()
 
-    def reschedule(self, seconds: int) -> None:
-        """Apply a new poll interval; takes effect after the current tick."""
-        self.monitor.change_interval(seconds=seconds)
+    def apply_interval(self) -> int:
+        """Re-derive the poll interval and reschedule if it moved.
+
+        Called after every tick, not only when someone runs ``/interval``:
+        adding or removing a wallet changes what the rate limit allows, and
+        the loop has to follow that on its own — otherwise the bot quietly
+        overruns the quota and starts collecting 429s instead of alerts.
+        """
+        wanted = self.tracker.effective_interval()
+        if int(self.monitor.seconds or 0) != wanted:
+            log.info("polling every %ds (target %s, %d feed(s))", wanted,
+                     self.tracker.settings.poll_interval or "auto",
+                     self.tracker.feeds())
+            self.monitor.change_interval(seconds=wanted)
+        return wanted
 
     # --- the loop ---------------------------------------------------------
 
@@ -109,6 +121,7 @@ class TrackerClient(discord.Client):
             log.exception("monitor tick failed")
             return
         await self._drain_outbox()
+        self.apply_interval()
 
     @monitor.before_loop
     async def _before_monitor(self) -> None:
