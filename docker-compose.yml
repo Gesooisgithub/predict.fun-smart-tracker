@@ -1,0 +1,15 @@
+services:
+  tracker:
+    build: .
+    image: predictfun-smart-tracker:latest
+    container_name: predictfun-smart-tracker
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - tracker-data:/data
+    # No inbound ports needed — the bot connects out to Discord's gateway.
+
+volumes:
+  tracker-data:

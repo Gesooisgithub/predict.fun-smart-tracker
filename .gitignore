@@ -1,0 +1,26 @@
+# Secrets & runtime state — MUST NOT be committed
+.env
+.env.*
+!.env.example
+data/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editors / OS / assistants
+.vscode/
+.idea/
+.DS_Store
+.claude/

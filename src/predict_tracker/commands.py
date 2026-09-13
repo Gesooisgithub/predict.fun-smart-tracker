@@ -1,0 +1,473 @@
+"""Slash commands.
+
+Discord gives every command typed, validated parameters and an autocomplete
+hook, so there are no guided "send me a number now" flows here — each setting
+is one command with one argument, and ``/remove`` completes on the wallets you
+actually track. Every reply is ephemeral: a person's wallet list and
+thresholds are theirs, even when the command is run in a busy channel.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+
+import discord
+from discord import app_commands
+
+from . import panels, views
+from .delivery import DM, OK
+from .delivery import deliver
+from .detector import Alert
+from .formatter import alert_embed, short
+from .tracker import (
+    DENY_TEXT,
+    Access,
+    Tracker,
+    access_for,
+    approve_user,
+    is_admin,
+    wallet_cap_error,
+)
+
+log = logging.getLogger(__name__)
+
+ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+_MENTION_RE = re.compile(r"^<@!?(\d+)>$")
+
+
+def _tracker(interaction: discord.Interaction) -> Tracker:
+    return interaction.client.tracker  # type: ignore[attr-defined]
+
+
+async def _send(interaction: discord.Interaction, content: str = "",
+                embed: discord.Embed | None = None,
+                view: discord.ui.View | None = None) -> None:
+    await interaction.response.send_message(
+        content=content or None, embed=embed,
+        view=view or discord.utils.MISSING, ephemeral=True,
+    )
+
+
+async def _open_request(interaction: discord.Interaction,
+                        tracker: Tracker) -> None:
+    """First contact from someone new: sign them up, or ask an admin to."""
+    user = interaction.user
+    now = int(time.time())
+    name = getattr(user, "global_name", None) or user.name
+    if tracker.users.open_signup:
+        tracker.users.create_pending(user.id, now, display_name=name, approved=True)
+        approve_user(tracker, user.id)
+        await _send(interaction, "✅ You're in. Welcome!",
+                    embed=panels.help_embed())
+        return
+    tracker.users.create_pending(user.id, now, display_name=name, approved=False)
+    await _send(interaction,
+                "⏳ Request sent: an admin has to approve you before you can "
+                "use the bot. You'll get a DM when they do.")
+    await views.notify_admins_new_request(interaction.client, tracker,
+                                          user.id, name)
+
+
+async def guard(interaction: discord.Interaction) -> Access | None:
+    """Resolve who's calling, opening an access request the first time."""
+    tracker = _tracker(interaction)
+    access, reason = access_for(tracker, interaction.user.id)
+    if access is not None:
+        return access
+    if reason == "unknown":
+        await _open_request(interaction, tracker)
+        return None
+    await _send(interaction, DENY_TEXT[reason])
+    return None
+
+
+async def guard_admin(interaction: discord.Interaction) -> Tracker | None:
+    """Like :func:`guard`, but for commands scoped to the operator."""
+    tracker = _tracker(interaction)
+    if not is_admin(interaction.user.id, tracker):
+        await _send(interaction, "⛔ Not authorised.")
+        return None
+    return tracker
+
+
+async def _resolve_wallet(tracker: Tracker, raw: str) -> tuple[str, str] | str:
+    """Parse an address or account name into ``(address, official_name)``.
+
+    Returns an error message instead when it can't be resolved, so every
+    entry point shares one implementation and one set of error strings — a
+    divergent parser between call sites could silently defeat the
+    shared-fetch dedup (e.g. differing address casing).
+    """
+    text = raw.strip()
+    if not text:
+        return "Send a wallet address."
+    if text.lower().startswith("0x"):
+        if not ADDR_RE.match(text):
+            return "That doesn't look like a valid `0x…` address (40 hex characters)."
+        addr = text.lower()
+        # If the account is on the points leaderboard we know what it calls
+        # itself, which beats an unnamed hex string when no label is given.
+        return addr, tracker.client.name_for(addr)
+    resolved = await tracker.client.resolve_name(text)
+    if not resolved:
+        return (f"No leaderboard account named “{discord.utils.escape_markdown(text)}”. "
+                "predict.fun has no public user search, so only ranked accounts "
+                "can be found by name — paste the `0x…` address instead.")
+    addr, official = resolved
+    if not ADDR_RE.match(addr):
+        return "The leaderboard returned an unusable address for that name."
+    return addr.lower(), official
+
+
+def register(tree: app_commands.CommandTree) -> None:
+    """Attach every command to ``tree``. Called once, from ``setup_hook``."""
+
+    # --- everyday commands -------------------------------------------------
+
+    @tree.command(name="menu", description="Your setup, with buttons")
+    async def menu(interaction: discord.Interaction) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        await _send(interaction,
+                    embed=panels.status_embed(_tracker(interaction), access,
+                                              interaction.user.id),
+                    view=views.MenuView())
+
+    @tree.command(name="status", description="Show your current configuration")
+    async def status(interaction: discord.Interaction) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        await _send(interaction,
+                    embed=panels.status_embed(_tracker(interaction), access,
+                                              interaction.user.id))
+
+    @tree.command(name="help", description="How this bot works")
+    async def help_cmd(interaction: discord.Interaction) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        await _send(interaction, embed=panels.help_embed(access.is_admin))
+
+    @tree.command(name="wallets", description="List the wallets you track")
+    async def wallets(interaction: discord.Interaction) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        await _send(interaction, embed=panels.wallets_embed(access))
+
+    @tree.command(name="add", description="Track a wallet")
+    @app_commands.describe(
+        wallet="The 0x… address, or the account name if it's on the leaderboard",
+        name="What you want to call it — this is what alerts will show",
+    )
+    async def add(interaction: discord.Interaction, wallet: str,
+                  name: str | None = None) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        tracker = _tracker(interaction)
+        resolved = await _resolve_wallet(tracker, wallet)
+        if isinstance(resolved, str):
+            await _send(interaction, f"⚠️ {resolved}")
+            return
+        addr, official = resolved
+        capped = wallet_cap_error(access, addr)
+        if capped:
+            await _send(interaction, f"⚠️ {capped}")
+            return
+
+        label = (name or "").strip() or official
+        new_wallet = addr not in access.settings.wallets
+        access.settings.wallets[addr] = label
+        access.detector.prime(addr, int(time.time()))
+        access.save_settings()
+
+        shown = discord.utils.escape_markdown(label) if label else short(addr)
+        lines = [f"✅ Tracking **{shown}** · `{addr}`"]
+        if new_wallet:
+            # Adding a wallet is the moment the poll budget changes, so it is
+            # also the moment to say so — before alerts silently start
+            # arriving late.
+            _, needed, allowed = tracker.rate_budget()
+            if needed > allowed:
+                lines.append(
+                    f"⚠️ The bot now needs **{needed}** req/min but only "
+                    f"**{allowed}** are budgeted. An admin should raise the "
+                    f"poll interval to **{tracker.min_interval()}s** or more."
+                )
+        await _send(interaction, "\n".join(lines))
+
+    @tree.command(name="remove", description="Stop tracking a wallet")
+    @app_commands.describe(wallet="Pick one of your tracked wallets")
+    async def remove(interaction: discord.Interaction, wallet: str) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        addr = wallet.strip().lower()
+        if access.settings.wallets.pop(addr, None) is None:
+            await _send(interaction, "That wallet wasn't tracked.")
+            return
+        access.detector.forget(addr)
+        access.save_settings()
+        await _send(interaction, f"✅ Removed `{addr}`.")
+
+    @remove.autocomplete("wallet")
+    async def remove_autocomplete(interaction: discord.Interaction,
+                                  current: str) -> list[app_commands.Choice[str]]:
+        access, _ = access_for(_tracker(interaction), interaction.user.id)
+        if access is None:
+            return []
+        needle = current.strip().lower()
+        out = []
+        for addr, label in access.settings.wallets.items():
+            if needle and needle not in addr and needle not in label.lower():
+                continue
+            title = f"{label} · {short(addr)}" if label else addr
+            out.append(app_commands.Choice(name=title[:100], value=addr))
+        return out[:25]
+
+    @tree.command(name="threshold",
+                  description="Minimum move size worth an alert")
+    @app_commands.describe(usd="Notional in USD, e.g. 1000")
+    async def threshold(interaction: discord.Interaction,
+                        usd: app_commands.Range[float, 0, 100_000_000]) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        access.settings.min_trade_usd = float(usd)
+        access.save_settings()
+        await _send(interaction, f"✅ Large position set to **${usd:,.0f}**.")
+
+    @tree.command(name="cadence", description="Tune accumulation detection")
+    @app_commands.describe(
+        fills="How many fills on the same market and side",
+        minutes="Within how many minutes",
+        usd="Minimum combined value of those fills (optional)",
+    )
+    async def cadence(interaction: discord.Interaction,
+                      fills: app_commands.Range[int, 2, 50],
+                      minutes: app_commands.Range[int, 1, 240],
+                      usd: app_commands.Range[float, 0, 100_000_000] | None = None) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        s = access.settings
+        s.cluster_min_trades = int(fills)
+        s.cluster_window = int(minutes) * 60
+        if usd is not None:
+            s.cluster_min_usd = float(usd)
+        access.save_settings()
+        await _send(interaction,
+                    f"✅ Accumulation: **{s.cluster_min_trades}** fills within "
+                    f"**{minutes} min**, ≥**${s.cluster_min_usd:,.0f}** total.")
+
+    @tree.command(name="radar",
+                  description="Alert on any wallet's big trades, tracked or not")
+    @app_commands.describe(usd="Minimum notional in USD, or 0 to switch it off")
+    async def radar(interaction: discord.Interaction,
+                    usd: app_commands.Range[float, 0, 100_000_000]) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        was_off = access.settings.radar_min_usd <= 0
+        access.settings.radar_min_usd = float(usd)
+        access.radar.prime(int(time.time()))
+        access.save_settings()
+        if usd <= 0:
+            await _send(interaction, "✅ Radar off.")
+            return
+        note = (" It costs one shared request per poll no matter how many "
+                "people enable it." if was_off else "")
+        await _send(interaction,
+                    f"✅ Radar on: any wallet trading **≥${usd:,.0f}**.{note}")
+
+    # --- where alerts land -------------------------------------------------
+
+    @tree.command(name="here",
+                  description="Send your alerts to this channel instead of DMs")
+    async def here(interaction: discord.Interaction) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        channel = interaction.channel
+        if channel is None or not hasattr(channel, "send"):
+            await _send(interaction, "⚠️ I can't post in this kind of channel.")
+            return
+        if interaction.guild is not None:
+            me = interaction.guild.me
+            perms = channel.permissions_for(me) if me else None
+            if perms is not None and not (perms.send_messages and perms.embed_links):
+                await _send(interaction,
+                            "⚠️ I need **Send Messages** and **Embed Links** "
+                            "here. Fix the permissions and run `/here` again.")
+                return
+        _tracker(interaction).destinations.set(interaction.user.id, channel.id)
+        await _send(interaction, f"✅ Your alerts will now go to <#{channel.id}>.")
+
+    @tree.command(name="dm", description="Send your alerts to your DMs again")
+    async def dm(interaction: discord.Interaction) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        _tracker(interaction).destinations.clear(interaction.user.id)
+        await _send(interaction, "✅ Your alerts will go to your DMs.")
+
+    @tree.command(name="test", description="Send yourself a sample alert")
+    async def test(interaction: discord.Interaction) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        tracker = _tracker(interaction)
+        dest = tracker.destinations.get(interaction.user.id)
+        sample = Alert(
+            wallet="0x" + "ab" * 20,
+            username="Test wallet", side="BUY", outcome="Yes",
+            title="This is what a real alert looks like",
+            category_slug="", kind="large", count=3, total_usd=12_500.0,
+            total_size=25_000.0, avg_price=0.5, window_secs=180,
+            position_size=40_000.0, position_avg_price=0.42,
+            position_pnl=3_200.0,
+        )
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        result = await deliver(interaction.client, interaction.user.id, dest,
+                               alert_embed(sample))
+        if result == OK:
+            where = f"<#{dest}>" if dest != DM else "your DMs"
+            await interaction.followup.send(f"✅ Sent to {where}.", ephemeral=True)
+        else:
+            await interaction.followup.send(
+                "⚠️ I couldn't deliver it. If you want alerts by DM, we must "
+                "share a server and your privacy settings must allow DMs from "
+                "server members — otherwise run `/here` in a channel I can "
+                "post to.", ephemeral=True,
+            )
+
+    # --- operator only -----------------------------------------------------
+
+    @tree.command(name="interval", description="How often wallets are polled")
+    @app_commands.describe(seconds="Seconds between polls (bot-wide)")
+    async def interval(interaction: discord.Interaction,
+                       seconds: app_commands.Range[int, 10, 3600]) -> None:
+        tracker = await guard_admin(interaction)
+        if not tracker:
+            return
+        _, needed, allowed = tracker.rate_budget(int(seconds))
+        if needed > allowed:
+            await _send(interaction,
+                        f"⚠️ At **{seconds}s** the bot would need **{needed}** "
+                        f"req/min, over the **{allowed}** budgeted against "
+                        f"Predict's 240/min limit. Minimum right now: "
+                        f"**{tracker.min_interval()}s**.")
+            return
+        tracker.settings.poll_interval = int(seconds)
+        tracker.save_settings()
+        interaction.client.reschedule(int(seconds))  # type: ignore[attr-defined]
+        await _send(interaction, f"✅ Polling every **{seconds}s** "
+                                 f"(**{needed}/{allowed}** req/min).")
+
+    @tree.command(name="pending", description="Access requests waiting for you")
+    async def pending(interaction: discord.Interaction) -> None:
+        tracker = await guard_admin(interaction)
+        if not tracker:
+            return
+        items = tracker.users.pending()
+        if not items:
+            await _send(interaction, "No pending requests.")
+            return
+        first_uid, first_rec = items[0]
+        await _send(
+            interaction,
+            f"🆕 **{discord.utils.escape_markdown(first_rec.display_name) or first_uid}** "
+            f"(`{first_uid}`) wants access."
+            + (f"\n…and {len(items) - 1} more — run `/pending` again after "
+               f"deciding." if len(items) > 1 else ""),
+            view=views.access_request_view(first_uid),
+        )
+
+    @tree.command(name="users", description="Approved private users")
+    async def users(interaction: discord.Interaction) -> None:
+        tracker = await guard_admin(interaction)
+        if not tracker:
+            return
+        items = tracker.users.approved()
+        if not items:
+            await _send(interaction, "No approved private users yet.")
+            return
+        lines = [
+            f"• {discord.utils.escape_markdown(rec.display_name) or uid} — "
+            f"`{uid}`, {len(rec.settings.wallets)} wallet(s)"
+            for uid, rec in items
+        ]
+        await _send(interaction, "**Approved users**\n" + "\n".join(lines)[:3800])
+
+    @tree.command(name="openaccess",
+                  description="Auto-approve everyone who uses the bot")
+    @app_commands.describe(state="on = anyone may use it, off = you approve each person")
+    @app_commands.choices(state=[
+        app_commands.Choice(name="on", value="on"),
+        app_commands.Choice(name="off", value="off"),
+    ])
+    async def openaccess(interaction: discord.Interaction,
+                         state: app_commands.Choice[str]) -> None:
+        tracker = await guard_admin(interaction)
+        if not tracker:
+            return
+        tracker.users.open_signup = state.value == "on"
+        tracker.users.save()
+        await _send(interaction, f"✅ Open signup is now "
+                                 f"**{'ON' if tracker.users.open_signup else 'OFF'}**.")
+
+    def _parse_user_id(raw: str) -> int | None:
+        text = raw.strip()
+        match = _MENTION_RE.match(text)
+        if match:
+            text = match.group(1)
+        try:
+            return int(text)
+        except ValueError:
+            return None
+
+    @tree.command(name="ban", description="Revoke someone's access")
+    @app_commands.describe(user="Their Discord user id (see /users)")
+    async def ban(interaction: discord.Interaction, user: str) -> None:
+        tracker = await guard_admin(interaction)
+        if not tracker:
+            return
+        uid = _parse_user_id(user)
+        if uid is None:
+            await _send(interaction, "Give me a numeric Discord user id.")
+            return
+        if tracker.users.ban(uid) is None:
+            await _send(interaction, "No such user.")
+            return
+        await _send(interaction, "✅ Banned. Their settings are kept, so "
+                                 "`/unban` restores them.")
+
+    @tree.command(name="unban", description="Restore someone's access")
+    @app_commands.describe(user="Their Discord user id (see /users)")
+    async def unban(interaction: discord.Interaction, user: str) -> None:
+        tracker = await guard_admin(interaction)
+        if not tracker:
+            return
+        uid = _parse_user_id(user)
+        if uid is None:
+            await _send(interaction, "Give me a numeric Discord user id.")
+            return
+        rec = tracker.users.get(uid)
+        if rec is None:
+            await _send(interaction, "No such user.")
+            return
+        if rec.status == "approved":
+            await _send(interaction, "That user already has access.")
+            return
+        # Goes through approve_user, so a returning user's stale cursors are
+        # reset to "now" and they never get a dump of everything that
+        # happened while they were locked out.
+        approve_user(tracker, uid)
+        await views.send_welcome(interaction.client, uid,
+                                 "✅ Your access has been restored.")
+        await _send(interaction, "✅ Access restored.")
