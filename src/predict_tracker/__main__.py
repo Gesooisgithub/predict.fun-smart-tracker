@@ -20,6 +20,18 @@ from .bot import TrackerClient
 from .config import Secrets, Settings
 
 
+class _NoVoiceWarnings(logging.Filter):
+    """Drop discord.py's "voice will NOT be supported" pair.
+
+    It fires twice at every start because PyNaCl isn't installed — which is
+    correct and intended: this bot posts messages and never touches a voice
+    channel. Left in, it's the first thing the operator reads in the log.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "voice will NOT be supported" not in record.getMessage()
+
+
 def _hold_single_instance_lock(data_dir: Path):
     """Refuse to start when another instance is already running.
 
@@ -66,6 +78,7 @@ def main() -> None:
     # per-request line would bury the handful of lines that actually matter.
     for noisy in ("httpx", "discord.gateway", "discord.client"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    logging.getLogger("discord.client").addFilter(_NoVoiceWarnings())
 
     data_dir = Path(os.getenv("DATA_DIR", "./data")).resolve()
     lock = _hold_single_instance_lock(data_dir)  # held until the process exits
