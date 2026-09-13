@@ -126,11 +126,11 @@ def help_embed(is_admin: bool = False) -> discord.Embed:
     embed.add_field(
         name="Reading an alert",
         value=(
-            "⚡ **Took the offer** / **Hit the bid** — they crossed the spread "
-            "to get filled now. Someone in a hurry.\n"
-            "🪝 **Filled on the book** — their resting order got traded "
-            "against. Patient, and often just a market maker's inventory, so "
-            "it's the weaker signal of the two.\n"
+            "⚡ **Order: Taker** — they crossed the spread to get filled now. "
+            "Someone in a hurry.\n"
+            "🪝 **Order: Maker** — their resting order got traded against. "
+            "Patient, and often just a market maker's inventory, so it's the "
+            "weaker signal of the two.\n"
             "💼 **Position** is everything they hold on that outcome, with "
             "their average entry price and unrealised PnL."
         ),

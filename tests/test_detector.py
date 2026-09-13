@@ -322,60 +322,61 @@ def test_position_extras_are_omitted_when_empty():
     assert "avg" not in body and "PnL" not in body
 
 
-# --- aggressive vs passive -------------------------------------------------
+# --- maker or taker --------------------------------------------------------
 
 
-def test_taking_the_offer_reads_as_aggressive():
+def test_crossing_the_spread_reads_as_taker():
     formatter.configure("mainnet")
     det, s = Detector(), base_settings()
     alert = det.ingest(WALLET, [make_trade(1_700_000_000, 1500)], s,
                        now_ts=1_700_000_000)[0]
     assert alert.taker_usd == 1500
-    assert "⚡ Took the offer" in formatter.alert_embed(alert).description
+    assert "⚡ Order: Taker" in formatter.alert_embed(alert).description
 
 
-def test_an_aggressive_sell_hits_the_bid_instead():
-    det, s = Detector(), base_settings()
-    alert = det.ingest(WALLET, [make_trade(1_700_000_000, 1500, side="SELL")], s,
-                       now_ts=1_700_000_000)[0]
-    assert "⚡ Hit the bid" in formatter.alert_embed(alert).description
-
-
-def test_a_resting_order_reads_as_passive():
+def test_a_resting_order_reads_as_maker():
     # The same notional, but they sat on the book instead of crossing — which
     # is what a market maker's inventory looks like, not a conviction trade.
     det, s = Detector(), base_settings()
     alert = det.ingest(WALLET, [make_trade(1_700_000_000, 1500, is_maker=True)],
                        s, now_ts=1_700_000_000)[0]
     assert alert.taker_usd == 0
-    assert "🪝 Filled on the book" in formatter.alert_embed(alert).description
+    assert "🪝 Order: Maker" in formatter.alert_embed(alert).description
 
 
-def test_a_mixed_batch_reports_the_aggressive_share():
+def test_a_mixed_batch_follows_whichever_moved_more_money():
     det, s = Detector(), base_settings(min_trade_usd=1000)
-    trades = [make_trade(1_700_000_000, 600, order="0x1"),
-              make_trade(1_700_000_001, 400, order="0x2", is_maker=True)]
-    alert = det.ingest(WALLET, trades, s, now_ts=1_700_000_001)[0]
-    assert alert.taker_usd == 600
-    assert "⚡ 60% aggressive" in formatter.alert_embed(alert).description
+    mostly_made = [make_trade(1_700_000_000, 300, order="0x1"),
+                   make_trade(1_700_000_001, 700, order="0x2", is_maker=True)]
+    alert = det.ingest(WALLET, mostly_made, s, now_ts=1_700_000_001)[0]
+    assert alert.taker_usd == 300
+    assert "🪝 Order: Maker" in formatter.alert_embed(alert).description
+
+
+def test_an_even_split_counts_as_taking():
+    # Crossing the spread at all is the notable half.
+    det, s = Detector(), base_settings(min_trade_usd=1000)
+    half = [make_trade(1_700_000_000, 500, order="0x1"),
+            make_trade(1_700_000_001, 500, order="0x2", is_maker=True)]
+    alert = det.ingest(WALLET, half, s, now_ts=1_700_000_001)[0]
+    assert "⚡ Order: Taker" in formatter.alert_embed(alert).description
 
 
 def test_the_radar_reports_it_too():
     radar = Radar()
     alert = radar.ingest([make_trade(1_700_000_001, 5000, wallet=OTHER,
                                      is_maker=True)], min_usd=1000)[0]
-    assert "🪝 Filled on the book" in formatter.alert_embed(alert).description
+    assert "🪝 Order: Maker" in formatter.alert_embed(alert).description
 
 
 def test_an_alert_queued_before_this_existed_just_omits_it():
     # Alert.taker_usd defaults to None for anything rebuilt from an outbox
-    # written by an older build: unknown must not render as "passive".
+    # written by an older build: unknown must not render as "Maker".
     det, s = Detector(), base_settings()
     alert = det.ingest(WALLET, [make_trade(1_700_000_000, 1500)], s,
                        now_ts=1_700_000_000)[0]
     alert.taker_usd = None
-    body = formatter.alert_embed(alert).description
-    assert "aggressive" not in body and "Filled on the book" not in body
+    assert "Order:" not in formatter.alert_embed(alert).description
 
 
 def test_fills_buffered_by_an_older_build_do_not_crash_the_aggregation():

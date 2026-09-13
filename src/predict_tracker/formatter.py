@@ -111,22 +111,20 @@ def _position_line(alert: Alert) -> str:
 def _execution_line(alert: Alert) -> str:
     """How the trade got done, and over how many fills.
 
-    Crossing the spread and resting on the book are different intentions
-    wearing the same notional: a taker wanted it now and paid for the
-    privilege, while a maker sat there and let the market come — which is
-    also exactly what a market maker's inventory looks like, and is worth
-    far less as a directional signal.
+    Taking and making are different intentions wearing the same notional: a
+    taker crossed the spread because they wanted it now, while a maker sat on
+    the book and let the market come — which is also exactly what a market
+    maker's inventory looks like, and is worth far less as a directional
+    signal.
+
+    A batch can mix the two, and the label follows whichever moved more
+    money; an even split counts as taking, since crossing the spread at all
+    is the notable half.
     """
     parts: list[str] = []
     if alert.taker_usd is not None and alert.total_usd:
-        share = alert.taker_usd / alert.total_usd
-        if share >= 0.9:
-            parts.append("⚡ Hit the bid" if alert.side == "SELL"
-                         else "⚡ Took the offer")
-        elif share <= 0.1:
-            parts.append("🪝 Filled on the book")
-        else:
-            parts.append(f"⚡ {share:.0%} aggressive")
+        took = alert.taker_usd / alert.total_usd >= 0.5
+        parts.append("⚡ Order: Taker" if took else "🪝 Order: Maker")
     if alert.count > 1:
         mins = max(alert.window_secs // 60, 0)
         span = f"{mins}m" if mins else f"{alert.window_secs}s"

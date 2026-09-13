@@ -32,10 +32,10 @@ commands. Designed to run 24/7 on a small VPS.
 - **Noise control** — sub-threshold dust never fires; each qualifying
   market/side move produces exactly one message; already-seen fills are
   de-duplicated across polls and restarts.
-- **Aggressive or patient** — every alert says whether they crossed the spread
-  to get filled now, or sat on the book and let the market come to them. Same
-  notional, different intent: a resting fill is also what a market maker's
-  inventory looks like, so it's the weaker signal of the two.
+- **Maker or taker** — every alert says whether they crossed the spread to get
+  filled now (⚡ taker) or sat on the book and let the market come to them
+  (🪝 maker). Same notional, different intent: a resting fill is also what a
+  market maker's inventory looks like, so it's the weaker signal of the two.
 - **Clear notifications** — who traded, which market, side, outcome,
   notional, size, average price, their standing position with **average entry
   price and PnL**, and links to the market and the wallet's on-chain history.
@@ -50,7 +50,7 @@ commands. Designed to run 24/7 on a small VPS.
 🎯 Outcome: Yes
 💵 Notional: $42.0k  ·  84,000 shares @ 0.500
 💼 Position: 120,000 Yes  ·  avg 0.421  ·  PnL +$3.2k
-⚡ Took the offer  ·  🔁 4 fills in 3m
+⚡ Order: Taker  ·  🔁 4 fills in 3m
 ```
 
 The `👤` line shows **the name you gave the wallet** with `/add`. Without one
