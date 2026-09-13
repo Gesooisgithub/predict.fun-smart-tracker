@@ -21,13 +21,14 @@ OTHER = "0x" + "b" * 40
 
 def make_trade(ts, usd, title="Will the Fed cut rates in 2026?", side="BUY",
                cid="0xcond", size=None, price=0.5, settlement="s1",
-               order="0xorder", outcome="Yes", wallet=WALLET, market_id=7):
+               order="0xorder", outcome="Yes", wallet=WALLET, market_id=7,
+               is_maker=False):
     size = size if size is not None else usd / price
     return Trade(
         wallet=wallet, tx_hash="0xtx", settlement_id=settlement,
         order_hash=order, timestamp=ts, market_id=market_id, condition_id=cid,
         category_slug="fed-rates-2026", side=side, outcome=outcome,
-        size=size, price=price, usd=usd, title=title,
+        size=size, price=price, usd=usd, title=title, is_maker=is_maker,
     )
 
 
@@ -319,3 +320,74 @@ def test_position_extras_are_omitted_when_empty():
     body = formatter.alert_embed(alert).description
     assert "Position: **3,000 Yes**" in body
     assert "avg" not in body and "PnL" not in body
+
+
+# --- aggressive vs passive -------------------------------------------------
+
+
+def test_taking_the_offer_reads_as_aggressive():
+    formatter.configure("mainnet")
+    det, s = Detector(), base_settings()
+    alert = det.ingest(WALLET, [make_trade(1_700_000_000, 1500)], s,
+                       now_ts=1_700_000_000)[0]
+    assert alert.taker_usd == 1500
+    assert "⚡ Took the offer" in formatter.alert_embed(alert).description
+
+
+def test_an_aggressive_sell_hits_the_bid_instead():
+    det, s = Detector(), base_settings()
+    alert = det.ingest(WALLET, [make_trade(1_700_000_000, 1500, side="SELL")], s,
+                       now_ts=1_700_000_000)[0]
+    assert "⚡ Hit the bid" in formatter.alert_embed(alert).description
+
+
+def test_a_resting_order_reads_as_passive():
+    # The same notional, but they sat on the book instead of crossing — which
+    # is what a market maker's inventory looks like, not a conviction trade.
+    det, s = Detector(), base_settings()
+    alert = det.ingest(WALLET, [make_trade(1_700_000_000, 1500, is_maker=True)],
+                       s, now_ts=1_700_000_000)[0]
+    assert alert.taker_usd == 0
+    assert "🪝 Filled on the book" in formatter.alert_embed(alert).description
+
+
+def test_a_mixed_batch_reports_the_aggressive_share():
+    det, s = Detector(), base_settings(min_trade_usd=1000)
+    trades = [make_trade(1_700_000_000, 600, order="0x1"),
+              make_trade(1_700_000_001, 400, order="0x2", is_maker=True)]
+    alert = det.ingest(WALLET, trades, s, now_ts=1_700_000_001)[0]
+    assert alert.taker_usd == 600
+    assert "⚡ 60% aggressive" in formatter.alert_embed(alert).description
+
+
+def test_the_radar_reports_it_too():
+    radar = Radar()
+    alert = radar.ingest([make_trade(1_700_000_001, 5000, wallet=OTHER,
+                                     is_maker=True)], min_usd=1000)[0]
+    assert "🪝 Filled on the book" in formatter.alert_embed(alert).description
+
+
+def test_an_alert_queued_before_this_existed_just_omits_it():
+    # Alert.taker_usd defaults to None for anything rebuilt from an outbox
+    # written by an older build: unknown must not render as "passive".
+    det, s = Detector(), base_settings()
+    alert = det.ingest(WALLET, [make_trade(1_700_000_000, 1500)], s,
+                       now_ts=1_700_000_000)[0]
+    alert.taker_usd = None
+    body = formatter.alert_embed(alert).description
+    assert "aggressive" not in body and "Filled on the book" not in body
+
+
+def test_fills_buffered_by_an_older_build_do_not_crash_the_aggregation():
+    # state.json survives the upgrade, and its pending fills have no maker
+    # flag at all.
+    det, s = Detector(), base_settings(min_trade_usd=1000)
+    det.ingest(WALLET, [make_trade(1_700_000_000, 600, order="0x1")], s,
+               now_ts=1_700_000_000)
+    for fill in det.export()[WALLET]["pending"]:
+        fill.pop("maker", None)
+    revived = Detector()
+    revived.load(det.export())
+    alerts = revived.ingest(WALLET, [make_trade(1_700_000_001, 600, order="0x2")],
+                            s, now_ts=1_700_000_001)
+    assert len(alerts) == 1 and alerts[0].total_usd == 1200

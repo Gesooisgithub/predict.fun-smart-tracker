@@ -108,6 +108,32 @@ def _position_line(alert: Alert) -> str:
     return "  ·  ".join(parts)
 
 
+def _execution_line(alert: Alert) -> str:
+    """How the trade got done, and over how many fills.
+
+    Crossing the spread and resting on the book are different intentions
+    wearing the same notional: a taker wanted it now and paid for the
+    privilege, while a maker sat there and let the market come — which is
+    also exactly what a market maker's inventory looks like, and is worth
+    far less as a directional signal.
+    """
+    parts: list[str] = []
+    if alert.taker_usd is not None and alert.total_usd:
+        share = alert.taker_usd / alert.total_usd
+        if share >= 0.9:
+            parts.append("⚡ Hit the bid" if alert.side == "SELL"
+                         else "⚡ Took the offer")
+        elif share <= 0.1:
+            parts.append("🪝 Filled on the book")
+        else:
+            parts.append(f"⚡ {share:.0%} aggressive")
+    if alert.count > 1:
+        mins = max(alert.window_secs // 60, 0)
+        span = f"{mins}m" if mins else f"{alert.window_secs}s"
+        parts.append(f"🔁 {alert.count} fills in {span}")
+    return "  ·  ".join(parts)
+
+
 def alert_description(alert: Alert) -> str:
     """The body of the alert, as Discord markdown."""
     # Whatever the owner chose to call this wallet, falling back to the
@@ -125,10 +151,9 @@ def alert_description(alert: Alert) -> str:
     ]
     if alert.position_size is not None:
         lines.append(_position_line(alert))
-    if alert.count > 1:
-        mins = max(alert.window_secs // 60, 0)
-        span = f"{mins}m" if mins else f"{alert.window_secs}s"
-        lines.append(f"🔁 {alert.count} fills in {span}")
+    execution = _execution_line(alert)
+    if execution:
+        lines.append(execution)
     if alert.kind == "radar":
         lines.append(f"➕ Follow with `/add wallet:{alert.wallet}`")
     return "\n".join(lines)

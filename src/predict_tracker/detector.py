@@ -46,6 +46,11 @@ class Alert:
     total_size: float
     avg_price: float
     window_secs: int
+    # How much of ``total_usd`` was taken rather than made — i.e. crossed the
+    # spread instead of resting on the book. Kept as a number, not a label,
+    # so the formatter owns the wording; ``None`` means unknown, which is
+    # what an alert queued by an older build looks like.
+    taker_usd: float | None = None
     market_id: int = 0
     condition_id: str = ""
     # The wallet's standing position on this market+outcome, fetched at
@@ -69,6 +74,9 @@ def _aggregate(wallet: str, fills: list[dict], kind: str) -> Alert:
         title=first["title"], category_slug=first["slug"],
         kind=kind, count=len(fills), total_usd=total_usd,
         total_size=total_size, avg_price=avg_price, window_secs=span,
+        # .get: fills buffered by an older build have no maker flag, and a
+        # restart shouldn't crash on them.
+        taker_usd=sum(f["usd"] for f in fills if not f.get("maker", False)),
         market_id=first["mid"], condition_id=first["cid"],
     )
 
@@ -79,7 +87,7 @@ def _as_fill(t: Trade) -> dict:
         "ts": t.timestamp, "cid": t.condition_id, "mid": t.market_id,
         "side": t.side, "outcome": t.outcome, "size": t.size,
         "price": t.price, "usd": t.usd, "title": t.title,
-        "slug": t.category_slug, "key": t.key,
+        "slug": t.category_slug, "key": t.key, "maker": t.is_maker,
     }
 
 
