@@ -184,9 +184,9 @@ class Tracker:
         allowed = int(RATE_LIMIT_RPM * RATE_BUDGET_FRACTION)
         return feeds, needed, allowed
 
-    def min_interval(self, extra_feeds: int = 0) -> int:
+    def min_interval(self) -> int:
         """Fastest poll interval the rate limit allows at the current size."""
-        feeds = self.feeds() + extra_feeds
+        feeds = self.feeds()
         allowed = int(RATE_LIMIT_RPM * RATE_BUDGET_FRACTION)
         return max(math.ceil(feeds * 60 / allowed), MIN_POLL_INTERVAL) if feeds \
             else MIN_POLL_INTERVAL

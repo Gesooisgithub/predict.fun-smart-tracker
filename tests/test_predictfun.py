@@ -89,7 +89,6 @@ def test_complementary_match_reads_each_side_on_its_own_terms():
 def test_ask_is_a_sell():
     carol = _parse_match(DIRECT, CAROL.lower())[0]
     assert carol.side == "SELL"
-    assert carol.is_maker is False
 
 
 def test_amounts_and_prices_are_wei_scaled():

@@ -9,7 +9,6 @@ thresholds are theirs, even when the command is run in a busy channel.
 
 from __future__ import annotations
 
-import logging
 import re
 import time
 
@@ -17,8 +16,7 @@ import discord
 from discord import app_commands
 
 from . import panels, views
-from .delivery import DM, OK
-from .delivery import deliver
+from .delivery import DM, OK, deliver
 from .detector import Alert
 from .formatter import alert_embed, short
 from .tracker import (
@@ -32,8 +30,6 @@ from .tracker import (
     is_admin,
     wallet_cap_error,
 )
-
-log = logging.getLogger(__name__)
 
 ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 _MENTION_RE = re.compile(r"^<@!?(\d+)>$")

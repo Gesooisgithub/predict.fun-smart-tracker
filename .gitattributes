@@ -1,0 +1,10 @@
+# Normalise line endings in the repository, and check text out with the
+# endings each platform expects.
+* text=auto
+
+# The Windows launchers are run by cmd.exe and WScript, which want CRLF.
+*.bat text eol=crlf
+*.vbs text eol=crlf
+
+# Shipped as-is.
+*.png binary

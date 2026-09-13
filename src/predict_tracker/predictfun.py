@@ -67,7 +67,6 @@ class Trade:
     price: float            # 0..1
     usd: float              # notional in USDT
     title: str              # the market question
-    is_maker: bool = False
 
     @property
     def key(self) -> str:
@@ -125,15 +124,15 @@ def _after_params(since_ts: int) -> dict:
     return {"executedAfter": after} if after >= MIN_EXECUTED_AFTER_MS else {}
 
 
-def _fills(match: dict) -> list[tuple[dict, bool]]:
-    """Every order fill in a match, each flagged as maker or taker."""
-    out: list[tuple[dict, bool]] = []
+def _fills(match: dict) -> list[dict]:
+    """Every order fill in a match, taker first then each maker."""
+    out: list[dict] = []
     taker = match.get("taker")
     if isinstance(taker, dict):
-        out.append((taker, False))
+        out.append(taker)
     for maker in match.get("makers") or []:
         if isinstance(maker, dict):
-            out.append((maker, True))
+            out.append(maker)
     return out
 
 
@@ -156,7 +155,7 @@ def _parse_match(match: dict, wallet: str | None) -> list[Trade]:
         market_id = 0
 
     trades: list[Trade] = []
-    for fill, is_maker in _fills(match):
+    for fill in _fills(match):
         signer = str(fill.get("signer") or "").lower()
         if not signer or (wallet is not None and signer != wallet):
             continue
@@ -186,7 +185,6 @@ def _parse_match(match: dict, wallet: str | None) -> list[Trade]:
             price=price,
             usd=usd,
             title=title,
-            is_maker=is_maker,
         ))
     return trades
 

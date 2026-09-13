@@ -1,3 +1,5 @@
+<img src="logo.png" alt="" width="96" align="right">
+
 # Predict.fun Smart Tracker
 
 A self-hosted **Discord bot** that watches a hand-picked set of predict.fun
@@ -220,11 +222,11 @@ exactly like the Polymarket tracker.
 
 Latency is `poll interval` + indexing lag + Discord delivery (<1s):
 
-| Setup | Latency |
-|---|---|
-| Default 45s | 0–45s, average ~22s |
-| 20 wallets at 15s | 0–15s, average ~7s |
-| Radar only, at 10s | ~10s |
+| Setup | Polls every | Latency |
+|---|---|---|
+| 1–20 wallets, automatic | 10s | 0–10s, average ~5s |
+| 180 wallets, automatic | 60s | 0–60s, average ~30s |
+| Default, fixed | 45s | 0–45s, average ~22s |
 
 The ceiling is Predict's **240 requests/minute**. The bot budgets 75% of it
 and needs `unique wallets (+1 for the radar) × 60 / interval` per minute.
@@ -311,11 +313,12 @@ pip install pytest
 set PYTHONPATH=src && pytest -q
 ```
 
-80 tests cover fill parsing (including the complementary-match case),
+86 tests cover fill parsing (including the complementary-match case),
 paging and all-or-nothing error handling, thresholds, accumulation, side and
 outcome separation, de-duplication across polls and restarts, the radar,
 markdown escaping in embeds, the delivery queue's retry/drop behaviour, the
-multi-owner fan-out and the rate budget — all without touching the network.
+multi-owner fan-out, and the rate budget with its self-adjusting poll pace —
+all without touching the network.
 
 ---
 
