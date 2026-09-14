@@ -63,22 +63,26 @@ class TrackerClient(discord.Client):
         self.add_dynamic_items(views.AccessDecision)
         command_module.register(self.tree)
 
-        if self.secrets.guild_id:
-            # Guild commands appear instantly, which makes setup and testing
-            # bearable; the global copy below is what makes them work in DMs
-            # and in any other server. Discord prefers the guild copy where
-            # both exist, so this doesn't duplicate them.
-            guild = discord.Object(id=self.secrets.guild_id)
-            self.tree.copy_global_to(guild=guild)
-            try:
-                await self.tree.sync(guild=guild)
-            except discord.HTTPException:
-                log.exception("could not sync commands to guild %s",
-                              self.secrets.guild_id)
+        # One global registration, which is what makes the commands work in
+        # every server *and* in DMs.
         try:
             await self.tree.sync()
         except discord.HTTPException:
             log.exception("could not sync global commands")
+
+        if self.secrets.guild_id:
+            # A server-scoped copy does not shadow the global one: Discord
+            # offers both in the picker, so each command appears twice in that
+            # server. Earlier builds registered such a copy, so the guild set
+            # is emptied here rather than filled — syncing an empty tree is
+            # how Discord is told to delete it.
+            guild = discord.Object(id=self.secrets.guild_id)
+            self.tree.clear_commands(guild=guild)
+            try:
+                await self.tree.sync(guild=guild)
+            except discord.HTTPException:
+                log.exception("could not clear the command copy in guild %s",
+                              self.secrets.guild_id)
 
         self.apply_interval()
         self.monitor.start()

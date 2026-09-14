@@ -91,8 +91,8 @@ own name → **Copy User ID**. That's `ADMIN_IDS`.
 ```bash
 cp .env.example .env
 # edit .env: DISCORD_BOT_TOKEN, ADMIN_IDS, and optionally DISCORD_GUILD_ID
-# (your server id — makes slash commands appear instantly instead of waiting
-#  for Discord's global propagation)
+# (your server id — only used to clear the duplicate, server-scoped copy of
+#  the commands that older builds registered there)
 ```
 
 > `.env` and the `data/` folder are git-ignored — **secrets never get committed.**
