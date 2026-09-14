@@ -49,13 +49,12 @@ def status_embed(tracker: Tracker, access: Access, user_id: int) -> discord.Embe
         embed.add_field(
             name="Operator",
             value="\n".join([
-                f"⏱ Checking every {pace}",
+                f"⏱ Poll: {pace}",
                 f"🌐 Network: **{tracker.secrets.network}**",
                 f"📈 API budget: **{needed}/{allowed}** req/min across "
                 f"**{feeds}** feed(s)"
                 + (f" · {remaining} left this minute" if remaining is not None else ""),
-                f"👥 Private users: **{len(tracker.users.approved())}** "
-                f"(signup {'open' if tracker.users.open_signup else 'by approval'})",
+                f"👥 Private users: **{len(tracker.users.approved())}**",
             ]),
             inline=False,
         )
