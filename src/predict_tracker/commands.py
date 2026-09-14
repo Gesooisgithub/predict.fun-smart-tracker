@@ -163,7 +163,7 @@ def register(tree: app_commands.CommandTree) -> None:
         name="What you want to call it — this is what alerts will show",
     )
     async def add(interaction: discord.Interaction, wallet: str,
-                  name: str | None = None) -> None:
+                  name: str) -> None:
         access = await guard(interaction)
         if not access:
             return
@@ -178,7 +178,9 @@ def register(tree: app_commands.CommandTree) -> None:
             await _send(interaction, f"⚠️ {capped}")
             return
 
-        label = (name or "").strip() or official
+        # Asked for every time, so this is normally what the user typed; the
+        # leaderboard name is the fallback for an entry that was all spaces.
+        label = name.strip() or official
         new_wallet = addr not in access.settings.wallets
         access.settings.wallets[addr] = label
         access.detector.prime(addr, int(time.time()))

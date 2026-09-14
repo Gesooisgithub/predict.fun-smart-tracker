@@ -53,10 +53,11 @@ commands. Designed to run 24/7 on a small VPS.
 ⚡ Order: Taker  ·  🔁 4 fills in 3m
 ```
 
-The `👤` line shows **the name you gave the wallet** with `/add`. Without one
-it falls back to the account's name on Predict's points leaderboard, and
-finally to the address. (predict.fun has no public profile pages, so the name
-links to BscScan.)
+The `👤` line shows **the name you gave the wallet** with `/add`, which asks
+for one every time — a hex string tells you nothing at a glance. Leave it
+blank and it falls back to the account's name on Predict's points leaderboard,
+and finally to the address. (predict.fun has no public profile pages, so the
+name links to BscScan.)
 
 ---
 
@@ -151,7 +152,7 @@ it, even in a busy channel.
 | `/menu` | Your setup, with buttons |
 | `/status` | Current configuration (admins also see the API budget) |
 | `/wallets` | List the wallets you track |
-| `/add wallet: name:` | Track a wallet. `wallet` is a `0x…` address, or a leaderboard account name. `name` is what alerts will call it |
+| `/add wallet: name:` | Track a wallet. `wallet` is a `0x…` address, or a leaderboard account name. `name` is what alerts will call it — both are asked for |
 | `/remove wallet:` | Stop tracking one (autocompletes on your own list) |
 | `/threshold usd:` | Minimum move size worth an alert |
 | `/cadence fills: minutes: usd:` | Tune accumulation detection |
