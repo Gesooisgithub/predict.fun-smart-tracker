@@ -147,7 +147,7 @@ class Settings:
     min_trade_usd: float = 1000.0
     # Target seconds between polls; 0 means "as fast as the rate limit
     # allows". Either way it's only a target — see Tracker.effective_interval.
-    poll_interval: int = 45
+    poll_interval: int = 0
     cluster_window: int = 300
     cluster_min_trades: int = 3
     cluster_min_usd: float = 100.0
@@ -163,7 +163,7 @@ class Settings:
         return cls(
             wallets=_parse_wallets(os.getenv("TRACKED_WALLETS", "")),
             min_trade_usd=float(os.getenv("MIN_TRADE_USD", "1000")),
-            poll_interval=int(os.getenv("POLL_INTERVAL", "45")),
+            poll_interval=int(os.getenv("POLL_INTERVAL", "0")),
             cluster_window=int(os.getenv("CLUSTER_WINDOW", "300")),
             cluster_min_trades=int(os.getenv("CLUSTER_MIN_TRADES", "3")),
             cluster_min_usd=float(os.getenv("CLUSTER_MIN_USD", "100")),
