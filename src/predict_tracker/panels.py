@@ -41,11 +41,13 @@ def status_embed(tracker: Tracker, access: Access, user_id: int) -> discord.Embe
         remaining = tracker.client.rate_remaining
         target = tracker.settings.poll_interval
         if target == AUTO_INTERVAL:
-            pace = f"**{actual}s** (automatic — the fastest the limit allows)"
+            pace = f"**{actual}s** (automatic)"
         elif actual > target:
-            pace = f"**{actual}s** (asked for {target}s; slowed to fit the limit)"
+            # Say that the number isn't the one that was asked for, or the
+            # difference reads as the setting having been ignored.
+            pace = f"**{actual}s** (manual, capped)"
         else:
-            pace = f"**{actual}s**"
+            pace = f"**{actual}s** (manual)"
         embed.add_field(
             name="Operator",
             value="\n".join([
