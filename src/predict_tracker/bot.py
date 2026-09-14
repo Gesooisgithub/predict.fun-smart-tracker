@@ -46,9 +46,13 @@ class TrackerClient(discord.Client):
             # Usable in servers, in DMs with the bot, and in group DMs: the
             # configuration is personal, so it must be reachable from a
             # private conversation and not only from a server channel.
-            allowed_contexts=discord.AppCommandContext(
+            # These must be the ``app_commands`` classes: ``discord`` exports
+            # two others of the same name (the flag types read off an
+            # application), and the tree only knows how to merge these.
+            allowed_contexts=app_commands.AppCommandContext(
                 guild=True, dm_channel=True, private_channel=True),
-            allowed_installs=discord.AppInstallationType(guild=True, user=True),
+            allowed_installs=app_commands.AppInstallationType(
+                guild=True, user=True),
         )
 
     # --- lifecycle --------------------------------------------------------
