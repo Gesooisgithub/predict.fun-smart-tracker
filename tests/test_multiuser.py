@@ -52,6 +52,9 @@ class StubClient:
         self.wallet_calls: list[tuple[str, int]] = []
         self.radar_calls: list[tuple[int, float]] = []
         self.names = {}
+        # What the real client learns from the rate-limit headers.
+        self.rate_remaining = None
+        self.rate_limit = None
 
     async def fetch_new_trades(self, wallet, since_ts, max_pages=5):
         self.wallet_calls.append((wallet, since_ts))
@@ -269,6 +272,17 @@ def test_the_budget_counts_unique_wallets_plus_the_radar(tmp_path):
     feeds, needed, allowed = tracker.rate_budget()
     assert (feeds, needed) == (3, 3)                 # 3 feeds once a minute
     assert allowed == 180                            # 75% of 240/min
+
+
+def test_the_budget_follows_the_quota_the_api_states(tmp_path):
+    # 240/min is the documented default, not this key's quota: ours answers
+    # 250, and budgeting against the smaller number leaves polls unspent.
+    tracker = build(tmp_path, StubClient(), {WALLET: ""}, poll_interval=60)
+    assert tracker.allowed_rpm() == 180              # nothing heard yet
+
+    tracker.client.rate_limit = 250
+    assert tracker.allowed_rpm() == 187              # 75% of what it said
+    assert tracker.rate_budget()[2] == 187
 
 
 def test_min_interval_grows_with_the_number_of_wallets(tmp_path):

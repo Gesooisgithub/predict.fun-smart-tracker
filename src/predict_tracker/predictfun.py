@@ -213,10 +213,13 @@ class PredictClient:
             headers=headers,
             transport=transport,  # tests inject a MockTransport here
         )
-        # Last value of the API's own rate-limit header, surfaced in /status
-        # so the operator can see how close the poll loop is running to the
-        # quota. None until the first successful call.
+        # Last values of the API's own rate-limit headers, surfaced in
+        # /status so the operator can see how close the poll loop is running
+        # to the quota. ``rate_limit`` is the quota this key actually has,
+        # which is not always the documented default, and the budget follows
+        # it. Both are None until the first successful call.
         self.rate_remaining: int | None = None
+        self.rate_limit: int | None = None
         self._names: dict[str, str] = {}
         self._names_ts: float = 0.0
 
@@ -236,6 +239,11 @@ class PredictClient:
             remaining = resp.headers.get("ratelimit-remaining")
             if remaining is not None:
                 self.rate_remaining = int(_to_float(remaining, -1))
+            limit = resp.headers.get("ratelimit-limit")
+            if limit is not None:
+                stated = int(_to_float(limit, 0))
+                if stated > 0:
+                    self.rate_limit = stated
             if resp.status_code == 429:
                 log.warning("rate limited by Predict (%s); backing off a poll", path)
                 return None

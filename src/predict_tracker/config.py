@@ -29,9 +29,9 @@ NETWORKS = {
 }
 
 # Documented default quota for an API key (and for unauthenticated testnet
-# use): 240 requests/minute. The poll loop budgets against it — see
-# ``bot.rate_budget`` — so we degrade with a clear message instead of
-# collecting 429s.
+# use): 240 requests/minute. It is only the starting assumption — the API
+# states the real figure per key in ``ratelimit-limit``, and the budget
+# switches to that as soon as a response arrives (``Tracker.allowed_rpm``).
 RATE_LIMIT_RPM = 240
 
 # Fraction of the quota the polling loop may claim. The rest is headroom for

@@ -176,20 +176,32 @@ class Tracker:
             radar = radar or owner.settings.radar_min_usd > 0
         return len(wallets) + (1 if radar else 0)
 
+    def allowed_rpm(self) -> int:
+        """Requests per minute the poll loop may claim.
+
+        A key's quota is whatever the API says it is: the documented 240 is
+        only the default, ours answers 250, so the budget follows the
+        ``ratelimit-limit`` header and falls back to the documented figure
+        until the first response arrives. The quarter left on the table is
+        not caution for its own sake — position lookups, the leaderboard
+        name index and catch-up bursts after downtime spend from the same
+        quota, and none of them are counted in ``needed``.
+        """
+        stated = self.client.rate_limit
+        return max(int((stated or RATE_LIMIT_RPM) * RATE_BUDGET_FRACTION), 1)
+
     def rate_budget(self, interval: int | None = None) -> tuple[int, int, int]:
         """``(feeds, requests_per_minute_needed, requests_per_minute_allowed)``."""
         interval = max(int(interval or self.settings.poll_interval), 1)
         feeds = self.feeds()
         needed = math.ceil(feeds * 60 / interval)
-        allowed = int(RATE_LIMIT_RPM * RATE_BUDGET_FRACTION)
-        return feeds, needed, allowed
+        return feeds, needed, self.allowed_rpm()
 
     def min_interval(self) -> int:
         """Fastest poll interval the rate limit allows at the current size."""
         feeds = self.feeds()
-        allowed = int(RATE_LIMIT_RPM * RATE_BUDGET_FRACTION)
-        return max(math.ceil(feeds * 60 / allowed), MIN_POLL_INTERVAL) if feeds \
-            else MIN_POLL_INTERVAL
+        allowed = self.allowed_rpm()
+        return max(math.ceil(feeds * 60 / allowed), MIN_POLL_INTERVAL) if feeds             else MIN_POLL_INTERVAL
 
     def effective_interval(self) -> int:
         """How often the loop should actually run, right now.
