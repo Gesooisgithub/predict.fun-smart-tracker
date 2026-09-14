@@ -295,9 +295,19 @@ def register(tree: app_commands.CommandTree) -> None:
             await _send(interaction, "⚠️ I can't post in this kind of channel.")
             return
         if interaction.guild is not None:
+            # The command travels with whoever installed the app, so it also
+            # runs in servers the bot was never added to. There it has no
+            # member — and no way to post — so the bind has to be refused
+            # rather than accepted into a silent fallback to DMs.
             me = interaction.guild.me
-            perms = channel.permissions_for(me) if me else None
-            if perms is not None and not (perms.send_messages and perms.embed_links):
+            if me is None:
+                await _send(interaction,
+                            "⚠️ I'm not in this server, so I can't post here. "
+                            "Invite me first, or run `/here` in a server I'm "
+                            "already in.")
+                return
+            perms = channel.permissions_for(me)
+            if not (perms.send_messages and perms.embed_links):
                 await _send(interaction,
                             "⚠️ I need **Send Messages** and **Embed Links** "
                             "here. Fix the permissions and run `/here` again.")
