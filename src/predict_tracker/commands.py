@@ -336,6 +336,9 @@ def register(tree: app_commands.CommandTree) -> None:
             title="This is what a real alert looks like",
             category_slug="", kind="large", count=3, total_usd=12_500.0,
             total_size=25_000.0, avg_price=0.5, window_secs=180,
+            # Taken, not made: the sample has to carry this or the execution
+            # line silently drops the ⚡/🪝 half a real alert always has.
+            taker_usd=12_500.0,
             position_size=40_000.0, position_avg_price=0.42,
             position_pnl=3_200.0,
         )
