@@ -123,6 +123,10 @@ On Windows, after creating the venv and installing requirements:
 - **`start_bot.bat`** — same, but in a visible console window; closing that
   window kills the bot.
 - **`stop_bot.bat`** — stops the bot (the only way when it runs hidden).
+- **`keep_bot_running.vbs`** — starts the bot only if it isn't already
+  running, and stays silent if it is. Point a Scheduled Task at it (at
+  logon, repeating every few minutes) and the bot comes back on its own
+  after a reboot or a crash.
 
 These three launchers must stay in the project folder (they use paths relative
 to it) — put a shortcut on the Desktop if you want them handy. Logs go to
