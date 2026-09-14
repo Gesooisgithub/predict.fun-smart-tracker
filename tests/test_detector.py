@@ -273,10 +273,12 @@ def test_embed_carries_the_essentials():
     body = embed.description
     assert "BUY" in embed.title and "Large position" in embed.title
     assert "Whale One" in body
-    assert "bscscan.com/address/" in body
-    assert "predict.fun/markets/fed-rates-2026" in body
+    assert "predict.fun/portfolio/" in body
+    # Singular: /markets/<slug> is the category listing, which answers 200
+    # for anything and silently swallows the link.
+    assert "predict.fun/market/fed-rates-2026" in body
     assert "$42.0k" in body and "84,000 shares @ 0.500" in body
-    assert "120,000 Yes" in body and "avg 0.421" in body and "PnL +$3.2k" in body
+    assert "120,000 Yes" in body
     assert embed.footer.text is None  # no network badge on mainnet
 
 
@@ -311,12 +313,15 @@ def test_radar_alert_tells_you_how_to_follow_the_wallet():
     assert OTHER[:6] in body  # identified by address: nobody labelled it
 
 
-def test_position_extras_are_omitted_when_empty():
+def test_position_says_only_how_much_is_held():
+    # The average entry and PnL still ride along on the Alert — they cost
+    # nothing, the same lookup returns them — but they describe the whole
+    # position, not this trade, so the line stays quiet about them.
     formatter.configure("mainnet")
     det, s = Detector(), base_settings()
     alert = det.ingest(WALLET, [make_trade(1_700_000_000, 1500)], s,
                        now_ts=1_700_000_000)[0]
-    alert.position_size, alert.position_avg_price, alert.position_pnl = 3000, 0.0, 0.0
+    alert.position_size, alert.position_avg_price, alert.position_pnl = 3000, 0.99, -980.0
     body = formatter.alert_embed(alert).description
     assert "Position: **3,000 Yes**" in body
     assert "avg" not in body and "PnL" not in body

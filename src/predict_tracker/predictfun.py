@@ -60,7 +60,7 @@ class Trade:
     timestamp: int          # unix seconds
     market_id: int
     condition_id: str
-    category_slug: str      # the predict.fun/markets/<slug> page
+    category_slug: str      # the predict.fun/market/<slug> page
     side: str               # BUY | SELL
     outcome: str            # "Yes" / "No" / candidate name
     size: float             # shares
@@ -333,8 +333,8 @@ class PredictClient:
         """Rebuild the address→name index from the points leaderboard.
 
         This is the only public pairing of an address with an account name on
-        Predict: there are no profile pages and the match feed carries the
-        address alone. Ranked accounts are exactly the cohort worth
+        Predict: portfolio pages are keyed by address, not by name, and the
+        match feed carries the address alone. Ranked accounts are exactly the cohort worth
         following, so the index covers the interesting wallets cheaply — a
         handful of requests every half hour.
         """

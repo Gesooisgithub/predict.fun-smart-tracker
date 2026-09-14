@@ -341,8 +341,7 @@ def register(tree: app_commands.CommandTree) -> None:
             # Taken, not made: the sample has to carry this or the execution
             # line silently drops the ⚡/🪝 half a real alert always has.
             taker_usd=12_500.0,
-            position_size=40_000.0, position_avg_price=0.42,
-            position_pnl=3_200.0,
+            position_size=40_000.0,
         )
         await interaction.response.defer(ephemeral=True, thinking=True)
         result = await deliver(interaction.client, interaction.user.id, dest,

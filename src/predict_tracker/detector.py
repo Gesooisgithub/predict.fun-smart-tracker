@@ -55,7 +55,8 @@ class Alert:
     condition_id: str = ""
     # The wallet's standing position on this market+outcome, fetched at
     # detection time; None when the lookup failed (the formatter then omits
-    # the line).
+    # the line). Only the size is shown — the average and PnL come free with
+    # the same call and are kept for whoever wants them back.
     position_size: float | None = None
     position_avg_price: float | None = None
     position_pnl: float | None = None

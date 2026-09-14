@@ -37,8 +37,8 @@ commands. Designed to run 24/7 on a small VPS.
   (🪝 maker). Same notional, different intent: a resting fill is also what a
   market maker's inventory looks like, so it's the weaker signal of the two.
 - **Clear notifications** — who traded, which market, side, outcome,
-  notional, size, average price, their standing position with **average entry
-  price and PnL**, and links to the market and the wallet's on-chain history.
+  notional, size, average price and **how much of the outcome they now hold**,
+  with links to the market page and the trader's predict.fun portfolio.
 
 ### Example alert
 
@@ -49,15 +49,16 @@ commands. Designed to run 24/7 on a small VPS.
 📊 Will Russia and Ukraine sign a ceasefire in 2026?
 🎯 Outcome: Yes
 💵 Notional: $42.0k  ·  84,000 shares @ 0.500
-💼 Position: 120,000 Yes  ·  avg 0.421  ·  PnL +$3.2k
+💼 Position: 120,000 Yes
 ⚡ Order: Taker  ·  🔁 4 fills in 3m
 ```
 
 The `👤` line shows **the name you gave the wallet** with `/add`, which asks
 for one every time — a hex string tells you nothing at a glance. Leave it
 blank and it falls back to the account's name on Predict's points leaderboard,
-and finally to the address. (predict.fun has no public profile pages, so the
-name links to BscScan.)
+and finally to the address. The name links to that wallet's predict.fun
+portfolio; on testnet, where there is no site to link to, it points at the BNB
+Chain explorer instead.
 
 ---
 

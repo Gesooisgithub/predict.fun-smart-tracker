@@ -131,8 +131,8 @@ def help_embed(is_admin: bool = False) -> discord.Embed:
             "🪝 **Order: Maker** — their resting order got traded against. "
             "Patient, and often just a market maker's inventory, so it's the "
             "weaker signal of the two.\n"
-            "💼 **Position** is everything they hold on that outcome, with "
-            "their average entry price and unrealised PnL."
+            "💼 **Position** is everything they hold on that outcome, the "
+            "trade you're reading included."
         ),
         inline=False,
     )

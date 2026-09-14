@@ -23,19 +23,20 @@ _SIDE_EMOJI = {"BUY": "🟢", "SELL": "🔴"}
 _COLOUR = {"BUY": discord.Colour.green(), "SELL": discord.Colour.red()}
 _RADAR_COLOUR = discord.Colour.gold()
 
-_EXPLORER = {
-    "mainnet": "https://bscscan.com/address/",
-    "testnet": "https://testnet.bscscan.com/address/",
-}
+_NETWORKS = ("mainnet", "testnet")
 
-# Set once at startup by ``configure``. Predict has no public profile pages,
-# so a trader links to the BNB Chain explorer instead — and which explorer
-# depends on the network the bot is pointed at.
+# On mainnet a trader links to their predict.fun portfolio — the public page
+# for an address, and what a reader actually wants. Testnet has no site at all
+# (the host doesn't even resolve), so there the name falls back to the BNB
+# Chain explorer.
+_TESTNET_EXPLORER = "https://testnet.bscscan.com/address/"
+
+# Set once at startup by ``configure``.
 _CONFIG = {"network": "mainnet", "ref_code": "", "ref_param": "ref"}
 
 
 def configure(network: str, ref_code: str = "", ref_param: str = "ref") -> None:
-    _CONFIG["network"] = network if network in _EXPLORER else "mainnet"
+    _CONFIG["network"] = network if network in _NETWORKS else "mainnet"
     _CONFIG["ref_code"] = ref_code
     _CONFIG["ref_param"] = ref_param or "ref"
 
@@ -50,14 +51,22 @@ def with_ref(url: str) -> str:
 
 
 def market_url(slug: str) -> str:
-    """Public page for a market's category (the event page traders see)."""
+    """The market's own page — ``/market/<slug>``, singular.
+
+    ``/markets/<slug>`` is the category listing and answers 200 for anything
+    at all, so getting this wrong doesn't 404: it quietly drops the reader on
+    the generic market list with no sign that a link was meant.
+    """
     if not slug:
         return "https://predict.fun"
-    return with_ref(f"https://predict.fun/markets/{quote(slug, safe='-_')}")
+    return with_ref(f"https://predict.fun/market/{quote(slug, safe='-_')}")
 
 
 def account_url(address: str) -> str:
-    return f"{_EXPLORER[_CONFIG['network']]}{quote(address, safe='')}"
+    """Where a trader's name points: their portfolio, or the explorer."""
+    if _CONFIG["network"] == "testnet":
+        return f"{_TESTNET_EXPLORER}{quote(address, safe='')}"
+    return with_ref(f"https://predict.fun/portfolio/{quote(address, safe='')}")
 
 
 def short(addr: str) -> str:
@@ -83,10 +92,6 @@ def _usd(value: float) -> str:
     return f"${value:,.0f}"
 
 
-def _signed_usd(value: float) -> str:
-    return f"{'+' if value >= 0 else '−'}{_usd(abs(value))}"
-
-
 def _tag(alert: Alert) -> str:
     if alert.kind == "radar":
         return "🔭 Radar"
@@ -96,16 +101,14 @@ def _tag(alert: Alert) -> str:
 
 
 def _position_line(alert: Alert) -> str:
-    """The wallet's standing position, with entry price and PnL when known."""
-    parts = [f"💼 Position: **{alert.position_size:,.0f} {safe(alert.outcome, 40)}**"]
-    # A wallet that just opened a position can legitimately report a 0 average
-    # (the API fills it in once the buy settles), so both extras are shown
-    # only when they carry information.
-    if alert.position_avg_price:
-        parts.append(f"avg {alert.position_avg_price:.3f}")
-    if alert.position_pnl:
-        parts.append(f"PnL {_signed_usd(alert.position_pnl)}")
-    return "  ·  ".join(parts)
+    """How much of the outcome the wallet is holding, and nothing else.
+
+    The average entry and unrealised PnL the API returns alongside it are
+    still carried on the Alert, but not printed: they describe a whole
+    position built over time, which reads as a claim about *this* trade and
+    goes visibly wrong on a fresh one.
+    """
+    return f"💼 Position: **{alert.position_size:,.0f} {safe(alert.outcome, 40)}**"
 
 
 def _execution_line(alert: Alert) -> str:
