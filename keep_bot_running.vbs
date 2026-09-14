@@ -7,7 +7,7 @@ dir = fso.GetParentFolderName(WScript.ScriptFullName)
 
 ' Il filtro e' la riga di comando, non il nome del processo: su questa
 ' macchina girano altri python, e vanno lasciati in pace.
-Set wmi = GetObject("winmgmts:\.\root\cimv2")
+Set wmi = GetObject("winmgmts:\\.\root\cimv2")
 Set running = wmi.ExecQuery("SELECT CommandLine FROM Win32_Process WHERE Name = 'python.exe' OR Name = 'pythonw.exe'")
 For Each p In running
   If Not IsNull(p.CommandLine) Then
