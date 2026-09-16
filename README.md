@@ -171,8 +171,8 @@ it, even in a busy channel.
 | `/wallets` | List the wallets you track |
 | `/add wallet: name:` | Track a wallet. `wallet` is a `0x…` address, or a leaderboard account name. `name` is what alerts will call it — both are asked for |
 | `/remove wallet:` | Stop tracking one (autocompletes on your own list) |
-| `/threshold usd:` | Minimum move size worth an alert |
-| `/cadence fills: minutes: usd:` | Tune accumulation detection |
+| `/large_position usd:` | Minimum move size worth an alert |
+| `/accumulation fills: minutes: usd:` | Tune how repeated fills add up; all three are asked for |
 | `/radar usd:` | Platform-wide whale alerts; `0` turns it off |
 | `/here` / `/dm` | Send your alerts to this channel / back to DMs |
 | `/test` | Send yourself a sample alert |

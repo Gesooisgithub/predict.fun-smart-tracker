@@ -229,11 +229,11 @@ def register(tree: app_commands.CommandTree) -> None:
             out.append(app_commands.Choice(name=title[:100], value=addr))
         return out[:25]
 
-    @tree.command(name="threshold",
+    @tree.command(name="large_position",
                   description="Minimum move size worth an alert")
     @app_commands.describe(usd="Notional in USD, e.g. 1000")
-    async def threshold(interaction: discord.Interaction,
-                        usd: app_commands.Range[float, 0, 100_000_000]) -> None:
+    async def large_position(interaction: discord.Interaction,
+                             usd: app_commands.Range[float, 0, 100_000_000]) -> None:
         access = await guard(interaction)
         if not access:
             return
@@ -241,24 +241,24 @@ def register(tree: app_commands.CommandTree) -> None:
         access.save_settings()
         await _send(interaction, f"✅ Large position set to **${usd:,.0f}**.")
 
-    @tree.command(name="cadence", description="Tune accumulation detection")
+    @tree.command(name="accumulation",
+                  description="Tune how repeated fills add up")
     @app_commands.describe(
         fills="How many fills on the same market and side",
         minutes="Within how many minutes",
-        usd="Minimum combined value of those fills (optional)",
+        usd="Minimum combined value of those fills",
     )
-    async def cadence(interaction: discord.Interaction,
-                      fills: app_commands.Range[int, 2, 50],
-                      minutes: app_commands.Range[int, 1, 240],
-                      usd: app_commands.Range[float, 0, 100_000_000] | None = None) -> None:
+    async def accumulation(interaction: discord.Interaction,
+                           fills: app_commands.Range[int, 2, 50],
+                           minutes: app_commands.Range[int, 1, 240],
+                           usd: app_commands.Range[float, 0, 100_000_000]) -> None:
         access = await guard(interaction)
         if not access:
             return
         s = access.settings
         s.cluster_min_trades = int(fills)
         s.cluster_window = int(minutes) * 60
-        if usd is not None:
-            s.cluster_min_usd = float(usd)
+        s.cluster_min_usd = float(usd)
         access.save_settings()
         await _send(interaction,
                     f"✅ Accumulation: **{s.cluster_min_trades}** fills within "

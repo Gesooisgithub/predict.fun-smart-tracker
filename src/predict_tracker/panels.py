@@ -109,7 +109,7 @@ def help_embed(is_admin: bool = False) -> discord.Embed:
         value=(
             "`/add` track a wallet (address, plus your own name for it)\n"
             "`/remove` stop tracking one · `/wallets` list them\n"
-            "`/threshold` minimum move size · `/cadence` tune accumulation\n"
+            "`/large_position` minimum move size · `/accumulation` tune it\n"
             "`/radar` platform-wide whale alerts · `/status` your setup\n"
             "`/here` send alerts to this channel · `/dm` back to direct messages"
         ),
