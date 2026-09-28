@@ -28,6 +28,8 @@ from .tracker import (
     access_for,
     approve_user,
     is_admin,
+    pause_wallet,
+    resume_wallet,
     wallet_cap_error,
 )
 
@@ -119,6 +121,45 @@ async def _resolve_wallet(tracker: Tracker, raw: str) -> tuple[str, str] | str:
     return addr.lower(), official
 
 
+def _shown(label: str, addr: str) -> str:
+    return discord.utils.escape_markdown(label) if label else short(addr)
+
+
+def _pace_note(tracker: Tracker) -> str | None:
+    """Say so when one more feed has pushed the poll past its target.
+
+    A wallet that starts costing requests again changes what the rate limit
+    allows, so this is said up front rather than left for alerts to quietly
+    start arriving later.
+    """
+    actual, target = tracker.effective_interval(), tracker.settings.poll_interval
+    if target != AUTO_INTERVAL and actual > target:
+        return (f"ℹ️ With {tracker.feeds()} feeds the bot now checks every "
+                f"**{actual}s** instead of {target}s, to stay inside "
+                f"Predict's rate limit.")
+    return None
+
+
+def _wallet_choices(interaction: discord.Interaction, current: str,
+                    pick) -> list[app_commands.Choice[str]]:
+    """Autocomplete over the caller's own wallets, narrowed by ``pick``."""
+    access, _ = access_for(_tracker(interaction), interaction.user.id)
+    if access is None:
+        return []
+    s = access.settings
+    needle = current.strip().lower()
+    out = []
+    for addr in pick(s):
+        label = s.wallets.get(addr, "")
+        if needle and needle not in addr and needle not in label.lower():
+            continue
+        title = f"{label} · {short(addr)}" if label else addr
+        if addr in s.paused:
+            title = f"⏸ {title}"
+        out.append(app_commands.Choice(name=title[:100], value=addr))
+    return out[:25]
+
+
 def register(tree: app_commands.CommandTree) -> None:
     """Attach every command to ``tree``. Called once, from ``setup_hook``."""
 
@@ -182,22 +223,19 @@ def register(tree: app_commands.CommandTree) -> None:
         # leaderboard name is the fallback for an entry that was all spaces.
         label = name.strip() or official
         new_wallet = addr not in access.settings.wallets
+        # Re-adding a paused wallet renames it and leaves it paused: /resume
+        # is the one way back, so a rename can't unmute anything by surprise.
+        paused = addr in access.settings.paused
         access.settings.wallets[addr] = label
-        access.detector.prime(addr, int(time.time()))
+        if not paused:
+            access.detector.prime(addr, int(time.time()))
         access.save_settings()
 
-        shown = discord.utils.escape_markdown(label) if label else short(addr)
-        lines = [f"✅ Tracking **{shown}** · `{addr}`"]
-        if new_wallet:
-            # Adding a wallet changes what the rate limit allows, so say it
-            # here rather than letting alerts quietly start arriving later.
-            actual, target = tracker.effective_interval(), tracker.settings.poll_interval
-            if target != AUTO_INTERVAL and actual > target:
-                lines.append(
-                    f"ℹ️ With {tracker.feeds()} feeds the bot now checks every "
-                    f"**{actual}s** instead of {target}s, to stay inside "
-                    f"Predict's rate limit."
-                )
+        lines = [f"✅ Tracking **{_shown(label, addr)}** · `{addr}`"]
+        if paused:
+            lines.append("⏸ It's paused — `/resume` it to get its alerts again.")
+        elif new_wallet and (note := _pace_note(tracker)):
+            lines.append(note)
         await _send(interaction, "\n".join(lines))
 
     @tree.command(name="remove", description="Stop tracking a wallet")
@@ -210,6 +248,8 @@ def register(tree: app_commands.CommandTree) -> None:
         if access.settings.wallets.pop(addr, None) is None:
             await _send(interaction, "That wallet wasn't tracked.")
             return
+        if addr in access.settings.paused:
+            access.settings.paused.remove(addr)
         access.detector.forget(addr)
         access.save_settings()
         await _send(interaction, f"✅ Removed `{addr}`.")
@@ -217,17 +257,58 @@ def register(tree: app_commands.CommandTree) -> None:
     @remove.autocomplete("wallet")
     async def remove_autocomplete(interaction: discord.Interaction,
                                   current: str) -> list[app_commands.Choice[str]]:
-        access, _ = access_for(_tracker(interaction), interaction.user.id)
-        if access is None:
-            return []
-        needle = current.strip().lower()
-        out = []
-        for addr, label in access.settings.wallets.items():
-            if needle and needle not in addr and needle not in label.lower():
-                continue
-            title = f"{label} · {short(addr)}" if label else addr
-            out.append(app_commands.Choice(name=title[:100], value=addr))
-        return out[:25]
+        return _wallet_choices(interaction, current, lambda s: s.wallets)
+
+    @tree.command(name="pause",
+                  description="Mute a wallet's alerts without removing it")
+    @app_commands.describe(wallet="Pick one of your tracked wallets")
+    async def pause(interaction: discord.Interaction, wallet: str) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        addr = wallet.strip().lower()
+        if addr not in access.settings.wallets:
+            await _send(interaction, "That wallet isn't tracked.")
+            return
+        if addr in access.settings.paused:
+            await _send(interaction, "That wallet is already paused.")
+            return
+        pause_wallet(access, addr)
+        shown = _shown(access.settings.wallets[addr], addr)
+        await _send(interaction,
+                    f"⏸ Paused **{shown}**: no alerts from it until you "
+                    f"`/resume` it. It stays on your list, name included.")
+
+    @pause.autocomplete("wallet")
+    async def pause_autocomplete(interaction: discord.Interaction,
+                                 current: str) -> list[app_commands.Choice[str]]:
+        return _wallet_choices(interaction, current,
+                               lambda s: s.active_wallets())
+
+    @tree.command(name="resume", description="Get a paused wallet's alerts again")
+    @app_commands.describe(wallet="Pick one of your paused wallets")
+    async def resume(interaction: discord.Interaction, wallet: str) -> None:
+        access = await guard(interaction)
+        if not access:
+            return
+        addr = wallet.strip().lower()
+        if addr not in access.settings.paused:
+            await _send(interaction, "That wallet isn't paused.")
+            return
+        resume_wallet(access, addr)
+        shown = _shown(access.settings.wallets.get(addr, ""), addr)
+        # From now on: a burst of everything it did while muted would be
+        # exactly the noise the pause was for.
+        lines = [f"▶️ Resumed **{shown}**. Alerts start from its next trade."]
+        if note := _pace_note(_tracker(interaction)):
+            lines.append(note)
+        await _send(interaction, "\n".join(lines))
+
+    @resume.autocomplete("wallet")
+    async def resume_autocomplete(interaction: discord.Interaction,
+                                  current: str) -> list[app_commands.Choice[str]]:
+        return _wallet_choices(interaction, current,
+                               lambda s: [w for w in s.wallets if w in s.paused])
 
     @tree.command(name="large_position",
                   description="Minimum move size worth an alert")

@@ -26,9 +26,11 @@ def _destination(tracker: Tracker, user_id: int) -> str:
 
 def status_embed(tracker: Tracker, access: Access, user_id: int) -> discord.Embed:
     s = access.settings
+    paused = len(s.wallets) - len(s.active_wallets())
     embed = discord.Embed(title="📊 Status", colour=discord.Colour.blurple())
     embed.description = "\n".join([
-        f"👛 Wallets tracked: **{len(s.wallets)}**",
+        f"👛 Wallets tracked: **{len(s.wallets)}**"
+        + (f" ({paused} paused)" if paused else ""),
         f"💵 Large position: **${s.min_trade_usd:,.0f}**",
         f"♻️ Accumulation: **{s.cluster_min_trades} fills / "
         f"{_window(s.cluster_window)} / ≥${s.cluster_min_usd:,.0f}**",
@@ -75,7 +77,8 @@ def wallets_embed(access: Access) -> discord.Embed:
         # they are treated like any other untrusted value rather than trusted
         # for their shape.
         name = safe(label, 60) if label else short(addr)
-        lines.append(f"• **[{name}]({account_url(addr)})** · `{addr}`")
+        lines.append(f"• **[{name}]({account_url(addr)})** · `{addr}`"
+                     + (" · ⏸ paused" if addr in s.paused else ""))
     embed.description = "\n".join(lines)
     if not access.is_admin:
         embed.set_footer(text=f"{len(s.wallets)}/{MAX_WALLETS_PER_USER} wallets used")
@@ -109,6 +112,7 @@ def help_embed(is_admin: bool = False) -> discord.Embed:
         value=(
             "`/add` track a wallet (address, plus your own name for it)\n"
             "`/remove` stop tracking one · `/wallets` list them\n"
+            "`/pause` mute one without removing it · `/resume` unmute it\n"
             "`/large_position` minimum move size · `/accumulation` tune it\n"
             "`/radar` platform-wide whale alerts · `/status` your setup\n"
             "`/here` send alerts to this channel · `/dm` back to direct messages"

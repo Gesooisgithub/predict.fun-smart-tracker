@@ -22,6 +22,8 @@ from predict_tracker.tracker import (
     access_for,
     approve_user,
     deny_user,
+    pause_wallet,
+    resume_wallet,
     wallet_cap_error,
 )
 
@@ -196,6 +198,94 @@ def test_state_and_queue_survive_a_restart(tmp_path):
     before = len(revived.outbox)
     poll(revived)
     assert len(revived.outbox) == before
+
+
+# --- pausing --------------------------------------------------------------
+
+
+def test_a_paused_wallet_is_neither_fetched_nor_alerted_on(tmp_path):
+    stub = StubClient({WALLET: [trade()]})
+    tracker = build(tmp_path, stub, {WALLET: "Whale", OTHER: ""},
+                    min_trade_usd=1000)
+    pause_wallet(access_for(tracker, ADMIN)[0], WALLET)
+
+    assert poll(tracker) == []
+    assert [w for w, _ in stub.wallet_calls] == [OTHER]
+    assert tracker.feeds() == 1                  # it costs no requests either
+    assert tracker.settings.wallets == {WALLET: "Whale", OTHER: ""}  # kept
+
+
+def test_pausing_is_per_owner(tmp_path):
+    stub = StubClient({WALLET: [trade()]})
+    tracker = build(tmp_path, stub, {WALLET: ""}, min_trade_usd=1000)
+    add_user(tracker, wallets={WALLET: ""}, min_trade_usd=1000)
+    pause_wallet(access_for(tracker, USER)[0], WALLET)
+
+    queued = poll(tracker)
+    assert [w for w, _ in stub.wallet_calls] == [WALLET]  # still wanted by one
+    assert [item["user_id"] for item in queued] == [ADMIN]
+
+
+def test_resuming_starts_from_now(tmp_path):
+    # Whatever the wallet did while paused is exactly the noise the pause was
+    # for; resuming must not deliver it all at once.
+    tracker = build(tmp_path, StubClient(), {WALLET: ""}, min_trade_usd=1000)
+    access, _ = access_for(tracker, ADMIN)
+    pause_wallet(access, WALLET)
+    assert tracker.detector.cursor_for(WALLET) == 0   # buffered fills dropped
+
+    now = int(time.time())
+    during = trade(ts=now - 60, order="0x1")
+    after = trade(ts=now + 60, order="0x2")
+    resume_wallet(access, WALLET)
+    tracker.client = StubClient({WALLET: [during, after]})
+
+    queued = poll(tracker)
+    assert tracker.settings.paused == []
+    assert len(queued) == 1 and queued[0]["alert"]["count"] == 1
+
+
+def test_a_pause_during_a_poll_takes_effect_at_once(tmp_path):
+    # The fetch is awaited, so a /pause can land while it is in flight.
+    tracker = build(tmp_path, StubClient(), {WALLET: ""}, min_trade_usd=1000)
+    access, _ = access_for(tracker, ADMIN)
+
+    class PausedMidFetch(StubClient):
+        async def fetch_new_trades(self, wallet, since_ts, max_pages=5):
+            pause_wallet(access, wallet)
+            return await super().fetch_new_trades(wallet, since_ts, max_pages)
+
+    tracker.client = PausedMidFetch({WALLET: [trade()]})
+    assert poll(tracker) == []
+    assert tracker.detector.cursor_for(WALLET) == 0   # no state rebuilt
+
+
+def test_a_paused_wallet_is_muted_on_the_radar_too(tmp_path):
+    loud, other = (trade(wallet=WALLET, usd=9000, order="0x1"),
+                   trade(wallet=OTHER, usd=9000, order="0x2"))
+    tracker = build(tmp_path, StubClient(radar_trades=[loud, other]),
+                    {WALLET: ""}, radar_min_usd=5000)
+    pause_wallet(access_for(tracker, ADMIN)[0], WALLET)
+
+    assert [item["alert"]["wallet"] for item in poll(tracker)] == [OTHER]
+    # Consumed, not skipped: it must not come back once the wallet resumes.
+    assert loud.key in tracker.radar.seen
+
+
+def test_a_pause_survives_a_restart(tmp_path):
+    tracker = build(tmp_path, StubClient())
+    add_user(tracker, wallets={WALLET: "Whale"})
+    pause_wallet(access_for(tracker, USER)[0], WALLET)
+
+    revived = build(tmp_path, StubClient())
+    assert revived.users.get(USER).settings.paused == [WALLET]
+    assert revived.user_detectors[USER].cursor_for(WALLET) == 0  # not primed
+
+
+def test_settings_from_before_pausing_existed_load_unpaused():
+    settings = Settings.from_dict({"wallets": {WALLET: ""}})
+    assert settings.paused == []
+    assert settings.active_wallets() == [WALLET]
 
 
 # --- access ---------------------------------------------------------------

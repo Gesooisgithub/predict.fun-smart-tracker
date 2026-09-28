@@ -23,6 +23,7 @@ may produce.
 
 from __future__ import annotations
 
+from collections.abc import Container
 from dataclasses import dataclass, field
 
 from .config import Settings
@@ -257,7 +258,8 @@ class Radar:
             self.cursor = now_ts
 
     def ingest(self, trades: list[Trade], min_usd: float,
-               max_alerts: int = RADAR_MAX_PER_POLL) -> list[Alert]:
+               max_alerts: int = RADAR_MAX_PER_POLL,
+               muted: Container[str] = ()) -> list[Alert]:
         if min_usd <= 0:
             return []
         cutoff = self.cursor - SEEN_SLACK  # see Detector.ingest
@@ -267,6 +269,11 @@ class Radar:
                 continue
             self.seen[t.key] = t.timestamp
             self.cursor = max(self.cursor, t.timestamp)
+            # A muted (paused) wallet's fill is still consumed — seen, cursor
+            # advanced — so it can't resurface later, and it can't take one
+            # of the capped slots from a wallet that is allowed to alert.
+            if t.wallet in muted:
+                continue
             groups.setdefault(
                 (t.wallet, t.condition_id, t.side, t.outcome), []
             ).append(_as_fill(t))

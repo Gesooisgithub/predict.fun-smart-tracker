@@ -171,6 +171,8 @@ it, even in a busy channel.
 | `/wallets` | List the wallets you track |
 | `/add wallet: name:` | Track a wallet. `wallet` is a `0x…` address, or a leaderboard account name. `name` is what alerts will call it — both are asked for |
 | `/remove wallet:` | Stop tracking one (autocompletes on your own list) |
+| `/pause wallet:` | Mute a wallet without removing it: no alerts from it (radar included), and it stops costing API requests. It keeps its name and its place on your list |
+| `/resume wallet:` | Unmute it. Alerts pick up from its next trade — nothing it did while paused is replayed |
 | `/large_position usd:` | Minimum move size worth an alert |
 | `/accumulation fills: minutes: usd:` | Tune how repeated fills add up; all three are asked for |
 | `/radar usd:` | Platform-wide whale alerts; `0` turns it off |
@@ -253,7 +255,8 @@ Latency is `poll interval` + indexing lag + Discord delivery (<1s):
 The ceiling is whatever quota your key has — **240/minute** by default,
 and the bot reads the real figure off the API's own `ratelimit-limit`
 header. It budgets 75% of that, and needs `unique wallets (+1 for the
-radar) × 60 / interval` per minute.
+radar) × 60 / interval` per minute. A paused wallet doesn't count unless
+someone else still tracks it unpaused.
 
 `poll_interval` is therefore a **target, not a promise**: the rate limit is a
 floor under it, recomputed after every tick. Add wallets past what your
@@ -341,12 +344,12 @@ pip install pytest
 set PYTHONPATH=src && pytest -q
 ```
 
-93 tests cover fill parsing (including the complementary-match case),
+101 tests cover fill parsing (including the complementary-match case),
 paging and all-or-nothing error handling, thresholds, accumulation, side and
 outcome separation, de-duplication across polls and restarts, the radar,
 markdown escaping in embeds, the delivery queue's retry/drop behaviour, the
-multi-owner fan-out, and the rate budget with its self-adjusting poll pace —
-all without touching the network.
+multi-owner fan-out, pausing and resuming wallets, and the rate budget with
+its self-adjusting poll pace — all without touching the network.
 
 ---
 

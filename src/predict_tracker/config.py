@@ -155,6 +155,15 @@ class Settings:
     # notional, tracked or not. 0 disables it. Costs one request per poll in
     # total, regardless of how many wallets are tracked.
     radar_min_usd: float = 0.0
+    # Wallets muted with /pause: still listed, still named, still counted
+    # against the per-user cap, but never polled and never alerted on — the
+    # radar included. A list rather than a flag inside ``wallets`` so that
+    # dict keeps the shape older settings files already have.
+    paused: list[str] = field(default_factory=list)
+
+    def active_wallets(self) -> list[str]:
+        """Tracked wallets that are not paused: the ones worth a request."""
+        return [w for w in self.wallets if w not in self.paused]
 
     # --- persistence -----------------------------------------------------
 

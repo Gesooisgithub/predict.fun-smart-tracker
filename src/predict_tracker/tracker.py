@@ -113,13 +113,13 @@ class Tracker:
         # Never replay history: prime any wallet we've not seen before to
         # "now" — for the admin config, and for every approved private user.
         now = int(time.time())
-        for wallet in settings.wallets:
+        for wallet in settings.active_wallets():
             if self.detector.cursor_for(wallet) == 0:
                 self.detector.prime(wallet, now)
         for uid, rec in self.users.approved():
             det = self.user_detectors.setdefault(uid, Detector())
             self.user_radars.setdefault(uid, Radar())
-            for wallet in rec.settings.wallets:
+            for wallet in rec.settings.active_wallets():
                 if det.cursor_for(wallet) == 0:
                     det.prime(wallet, now)
         self.persist_state()
@@ -168,11 +168,11 @@ class Tracker:
     # --- rate budget ------------------------------------------------------
 
     def feeds(self) -> int:
-        """Requests one poll costs: one per unique wallet, plus the radar."""
+        """Requests one poll costs: one per unique unpaused wallet, plus the radar."""
         wallets: set[str] = set()
         radar = False
         for owner in self.owners():
-            wallets |= set(owner.settings.wallets)
+            wallets |= set(owner.settings.active_wallets())
             radar = radar or owner.settings.radar_min_usd > 0
         return len(wallets) + (1 if radar else 0)
 
@@ -249,9 +249,12 @@ class Tracker:
 
     async def _poll_wallets(self, owners: list[Owner],
                             now: int) -> list[tuple[list[int], Alert]]:
+        # Paused wallets are left out entirely: no fetch unless someone else
+        # still wants it, and their stale cursor never drags the shared
+        # minimum back for those who do.
         by_wallet: dict[str, list[Owner]] = {}
         for owner in owners:
-            for wallet in owner.settings.wallets:
+            for wallet in owner.settings.active_wallets():
                 by_wallet.setdefault(wallet, []).append(owner)
 
         out: list[tuple[list[int], Alert]] = []
@@ -259,6 +262,12 @@ class Tracker:
             since = min(o.detector.cursor_for(wallet) for o in subscribers)
             trades = await self.client.fetch_new_trades(wallet, since)
             for owner in subscribers:
+                # The fetch was awaited, so a /pause or /remove may have
+                # landed meanwhile. Honour it now: ingesting anyway would
+                # send one more alert and rebuild the state it just dropped.
+                if (wallet in owner.settings.paused
+                        or wallet not in owner.settings.wallets):
+                    continue
                 cursor = owner.detector.cursor_for(wallet)
                 # The shared fetch used the *minimum* cursor across every
                 # owner of this wallet, so it can include trades older than
@@ -289,7 +298,8 @@ class Tracker:
         out: list[tuple[list[int], Alert]] = []
         for owner in watchers:
             relevant = [t for t in trades if t.timestamp >= owner.radar.cursor]
-            for alert in owner.radar.ingest(relevant, owner.settings.radar_min_usd):
+            for alert in owner.radar.ingest(relevant, owner.settings.radar_min_usd,
+                                            muted=owner.settings.paused):
                 alert.username = self._name_for(owner, alert.wallet)
                 out.append((owner.recipients, alert))
         return out
@@ -354,6 +364,12 @@ class Access:
         else:
             self.tracker.users.save()
 
+    def save_state(self) -> None:
+        if self.is_admin:
+            self.tracker.persist_state()
+        else:
+            self.tracker.persist_user_state()
+
 
 DENY_TEXT = {
     "pending": "⏳ Your request is still waiting for approval.",
@@ -403,7 +419,7 @@ def approve_user(tracker: Tracker, uid: int):
     det = tracker.user_detectors.setdefault(uid, Detector())
     radar = tracker.user_radars.setdefault(uid, Radar())
     now = int(time.time())
-    for wallet in rec.settings.wallets:
+    for wallet in rec.settings.active_wallets():
         det.forget(wallet)
         det.prime(wallet, now)
     radar.cursor = now
@@ -438,3 +454,29 @@ def wallet_cap_error(access: Access, addr: str) -> str | None:
         return (f"You're tracking the maximum of {MAX_WALLETS_PER_USER} wallets. "
                 "Remove one first.")
     return None
+
+
+def pause_wallet(access: Access, addr: str) -> None:
+    """Mute one tracked wallet without taking it off the list.
+
+    Its detector state goes too, and is written out at once rather than at
+    the next poll: fills buffered before the pause must not fire an alert
+    after it, and a restart in between must not bring the old cursor back.
+    """
+    access.settings.paused.append(addr)
+    access.detector.forget(addr)
+    access.save_settings()
+    access.save_state()
+
+
+def resume_wallet(access: Access, addr: str) -> None:
+    """Unmute a wallet from "now" — whatever it traded while paused stays unsaid.
+
+    forget() first for the same reason as in :func:`approve_user`: prime()
+    alone is a no-op once state exists.
+    """
+    access.settings.paused.remove(addr)
+    access.detector.forget(addr)
+    access.detector.prime(addr, int(time.time()))
+    access.save_settings()
+    access.save_state()
